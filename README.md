@@ -27,18 +27,7 @@ Develop a functional prototype demonstrating how artificial intelligence can imp
 | Mikayla Brown | Metrics and visualization | Performance charts, configuration comparisons, experiment history |
 | Anaya Efferson | Debugging and integration | Error display, shared issues/comments, integration testing |
 
-## Suggested repository layout
 
-```text
-frontend/             React and Chakra UI app
-backend/              FastAPI service and ML workflow
-vscode-extension/     VS Code extension
-docs/                 API contracts and project decisions
-```
-
-## Getting started
-
-The implementation is not scaffolded yet. First agree on the dataset and API contracts, then initialize each application under the folders above. See [docs/api-contracts.md](docs/api-contracts.md) for a starting contract proposal.
 
 ## Development agreements
 
@@ -56,6 +45,4 @@ The implementation is not scaffolded yet. First agree on the dataset and API con
 4. Run automated checks, introduce an error, and demonstrate its explanation.
 5. Share the debugging issue between two sessions, fix it, and rerun the workflow.
 
-## Project status
 
-Planning and repository setup. Dataset, API details, milestones, and model thresholds need team agreement.
