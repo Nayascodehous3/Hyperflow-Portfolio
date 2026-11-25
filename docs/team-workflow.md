@@ -1,17 +1,5 @@
 # Team workflow
 
-## Suggested branch names
-
-- `feature/frontend-dashboard`
-- `feature/ai-assistance`
-- `feature/model-optimization`
-- `feature/metrics-dashboard`
-- `feature/collaborative-debugging`
-
-## Pull requests
-
-Each pull request should explain the feature, list how it was checked, link related issues, and include screenshots for visible UI changes. Ask a teammate to review before merging.
-
 ## Ownership map
 
 - Frontend and UI: Leah Brown
