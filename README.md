@@ -4,7 +4,8 @@ HyperFlow is a prototype AI-assisted development environment for machine learnin
 
 ## Project goal
 
-Demonstrate an end-to-end machine learning workflow using a real Gradient Boosting Classifier and dataset. Results shown in the app should come from actual model runs and tests.
+Develop a functional prototype demonstrating how artificial intelligence can improve the machine learning development workflow.
+
 
 ## Proposed stack
 
