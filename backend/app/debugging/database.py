@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_comments_issue_id ON comments(issue_id);
+
+CREATE TABLE IF NOT EXISTS code_snippets (
+    id TEXT PRIMARY KEY,
+    issue_id TEXT NOT NULL,
+    author TEXT NOT NULL CHECK (length(trim(author)) BETWEEN 1 AND 100),
+    language TEXT NOT NULL CHECK (length(trim(language)) BETWEEN 1 AND 50),
+    filename TEXT NOT NULL CHECK (length(trim(filename)) BETWEEN 1 AND 255),
+    content TEXT NOT NULL CHECK (length(content) BETWEEN 1 AND 20000),
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_code_snippets_issue_created
+    ON code_snippets(issue_id, created_at, id);
 """
 
 

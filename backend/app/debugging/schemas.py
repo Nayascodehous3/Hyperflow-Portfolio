@@ -1,3 +1,4 @@
+import re
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -98,3 +99,111 @@ class IssueResponse(BaseModel):
 
 class IssueListResponse(BaseModel):
     issues: list[IssueResponse]
+
+
+_PRIVATE_KEY_PATTERN = re.compile(
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
+    re.IGNORECASE,
+)
+_KNOWN_CREDENTIAL_PATTERN = re.compile(
+    r"(?i)(?:"
+    r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}\b|"
+    r"\bgh[pousr]_[A-Za-z0-9]{20,}\b|"
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}\b|"
+    r"\bAKIA[0-9A-Z]{16}\b|"
+    r"\bBearer\s+[A-Za-z0-9._~+/=-]{16,})"
+)
+_CREDENTIAL_ASSIGNMENT_PATTERN = re.compile(
+    r"""(?ix)
+    \b(?:api[_-]?key|client[_-]?secret|secret|password|passwd|
+       access[_-]?token|auth[_-]?token|private[_-]?key)\b
+    \s*[:=]\s*
+    (?:
+        (['"])(?!your[_-]?|example|sample|placeholder|redacted|changeme|<)
+        [^'"\r\n]{8,}\1
+      | (?!None\b|False\b|True\b|your[_-]?|example\b|sample\b|placeholder\b)
+        [A-Za-z0-9._~+/=-]{12,}
+    )
+    """
+)
+_WINDOWS_ABSOLUTE_PATH_PATTERN = re.compile(
+    r"(?i)(?<![\w])(?:[A-Z]:[\\/]|\\\\[^\\/\s]+[\\/])"
+)
+_SENSITIVE_POSIX_PATH_PATTERN = re.compile(
+    r"(?i)(?<![\w])/(?:home|users|root|private|mnt|workspace|workspaces|"
+    r"tmp|var|etc|opt)/[^\s'\"`]+"
+)
+
+
+def _contains_sensitive_content(value: str) -> bool:
+    return any(
+        pattern.search(value)
+        for pattern in (
+            _PRIVATE_KEY_PATTERN,
+            _KNOWN_CREDENTIAL_PATTERN,
+            _CREDENTIAL_ASSIGNMENT_PATTERN,
+            _WINDOWS_ABSOLUTE_PATH_PATTERN,
+            _SENSITIVE_POSIX_PATH_PATTERN,
+        )
+    )
+
+
+class CodeSnippetCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    author: str = Field(min_length=1, max_length=100)
+    language: str = Field(min_length=1, max_length=50)
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(min_length=1, max_length=20000)
+
+    @field_validator("author", "language")
+    @classmethod
+    def reject_blank_labels(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("value cannot be blank")
+        if _contains_sensitive_content(normalized):
+            raise ValueError("value contains recognizable sensitive content")
+        return normalized
+
+    @field_validator("filename")
+    @classmethod
+    def validate_filename(cls, value: str) -> str:
+        normalized = value.strip().replace("\\", "/")
+        if not normalized:
+            raise ValueError("filename cannot be blank")
+        if (
+            normalized.startswith(("/", "~", "//"))
+            or re.match(r"^[A-Za-z]:", normalized)
+            or any(part == ".." for part in normalized.split("/"))
+            or "\x00" in normalized
+        ):
+            raise ValueError("filename must be a safe relative path")
+        if _contains_sensitive_content(normalized):
+            raise ValueError("filename contains recognizable sensitive content")
+        return normalized
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("code content cannot be blank")
+        if _contains_sensitive_content(value):
+            raise ValueError(
+                "code contains recognizable credentials or sensitive absolute paths"
+            )
+        return value
+
+
+class CodeSnippetResponse(BaseModel):
+    id: str
+    issue_id: str
+    author: str
+    language: str
+    filename: str
+    content: str
+    created_at: str
+
+
+class CodeSnippetListResponse(BaseModel):
+    snippets: list[CodeSnippetResponse]

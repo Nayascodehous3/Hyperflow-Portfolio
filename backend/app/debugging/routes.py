@@ -1,10 +1,23 @@
 import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 
+from .code_snippet_store import CodeSnippetStore
 from .issue_store import IssueStore
 from .schemas import (
+    CodeSnippetCreateRequest,
+    CodeSnippetListResponse,
+    CodeSnippetResponse,
     IssueCreateRequest,
     IssueListResponse,
     IssueResponse,
@@ -12,9 +25,40 @@ from .schemas import (
     IssueUpdateRequest,
 )
 
-router = APIRouter(prefix="/api/issues", tags=["Collaborative Debugging"])
+
+class SanitizedValidationRoute(APIRoute):
+    def get_route_handler(self):
+        original_handler = super().get_route_handler()
+
+        async def route_handler(request: Request):
+            try:
+                return await original_handler(request)
+            except RequestValidationError as error:
+                safe_errors = [
+                    {
+                        "loc": item.get("loc", ()),
+                        "msg": item.get("msg", "Invalid request."),
+                        "type": item.get("type", "value_error"),
+                    }
+                    for item in error.errors()
+                ]
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=safe_errors,
+                ) from None
+
+        return route_handler
+
+
+router = APIRouter(
+    prefix="/api/issues",
+    tags=["Collaborative Debugging"],
+    route_class=SanitizedValidationRoute,
+)
 
 MAX_LIST_LIMIT = 100
+MAX_SNIPPET_LIST_LIMIT = 100
+MAX_SNIPPET_OFFSET = 1_000_000
 
 
 def get_issue_store(request: Request) -> IssueStore:
@@ -22,6 +66,13 @@ def get_issue_store(request: Request) -> IssueStore:
     if override is not None:
         return override
     return IssueStore()
+
+
+def get_code_snippet_store(request: Request) -> CodeSnippetStore:
+    override = getattr(request.app.state, "code_snippet_store_override", None)
+    if override is not None:
+        return override
+    return CodeSnippetStore()
 
 
 def _sanitize_diagnostic_text(value: str | None) -> str | None:
@@ -182,3 +233,77 @@ def update_issue(
             detail="Issue not found.",
         )
     return _issue_response(issue)
+
+
+@router.post(
+    "/{issue_id}/snippets",
+    response_model=CodeSnippetResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_code_snippet(
+    issue_id: str,
+    request: CodeSnippetCreateRequest,
+    store: Annotated[CodeSnippetStore, Depends(get_code_snippet_store)],
+):
+    try:
+        snippet = store.create_snippet(
+            issue_id=issue_id,
+            author=request.author,
+            language=request.language,
+            filename=request.filename,
+            content=request.content,
+        )
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The code snippet could not be stored.",
+        ) from error
+
+    if snippet is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Issue not found.",
+        )
+    return CodeSnippetResponse.model_validate(snippet.__dict__)
+
+
+@router.get(
+    "/{issue_id}/snippets",
+    response_model=CodeSnippetListResponse,
+)
+def list_code_snippets(
+    issue_id: str,
+    limit: Annotated[
+        int,
+        Query(ge=1, le=MAX_SNIPPET_LIST_LIMIT),
+    ] = 50,
+    offset: Annotated[
+        int,
+        Query(ge=0, le=MAX_SNIPPET_OFFSET),
+    ] = 0,
+    store: Annotated[CodeSnippetStore, Depends(get_code_snippet_store)] = None,
+):
+    try:
+        snippets = store.list_snippets(issue_id, limit=limit, offset=offset)
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid pagination parameters.",
+        ) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Code snippets could not be retrieved.",
+        ) from error
+
+    if snippets is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Issue not found.",
+        )
+    return CodeSnippetListResponse(
+        snippets=[
+            CodeSnippetResponse.model_validate(snippet.__dict__)
+            for snippet in snippets
+        ]
+    )
