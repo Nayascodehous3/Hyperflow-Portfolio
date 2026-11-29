@@ -183,18 +183,23 @@ class IssueStore:
         self,
         *,
         status: str | None = None,
+        diagnostic_type: str | None = None,
         limit: int = 100,
         offset: int = 0,
     ) -> list[Issue]:
         if status is not None:
             self._validate_status(status)
+        if diagnostic_type is not None:
+            diagnostic_type = diagnostic_type.strip()
+            if not diagnostic_type:
+                raise ValueError("diagnostic_type cannot be empty")
         if limit < 1:
             raise ValueError("limit must be at least 1")
         if offset < 0:
             raise ValueError("offset cannot be negative")
 
         with database_connection(self.database_path) as connection:
-            if status is None:
+            if status is None and diagnostic_type is None:
                 rows = connection.execute(
                     """
                     SELECT * FROM issues
@@ -203,7 +208,7 @@ class IssueStore:
                     """,
                     (limit, offset),
                 ).fetchall()
-            else:
+            elif status is not None and diagnostic_type is None:
                 rows = connection.execute(
                     """
                     SELECT * FROM issues
@@ -212,6 +217,26 @@ class IssueStore:
                     LIMIT ? OFFSET ?
                     """,
                     (status, limit, offset),
+                ).fetchall()
+            elif status is None:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM issues
+                    WHERE diagnostic_type = ?
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (diagnostic_type, limit, offset),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM issues
+                    WHERE status = ? AND diagnostic_type = ?
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (status, diagnostic_type, limit, offset),
                 ).fetchall()
         return [_issue_from_row(row) for row in rows]
 
