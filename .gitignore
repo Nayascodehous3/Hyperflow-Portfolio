@@ -20,5 +20,12 @@ coverage/
 # Local databases and editor files
 *.sqlite
 *.db
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
 .DS_Store
 .vscode/
