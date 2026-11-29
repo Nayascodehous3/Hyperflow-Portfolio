@@ -1,0 +1,418 @@
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .database import database_connection, initialize_database
+
+VALID_STATUSES = frozenset({"open", "in_progress", "resolved", "closed"})
+
+
+def utc_timestamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def generate_uuid() -> str:
+    return str(uuid.uuid4())
+
+
+@dataclass(frozen=True)
+class Comment:
+    id: str
+    issue_id: str
+    author: str | None
+    body: str
+    created_at: str
+    updated_at: str
+
+
+@dataclass(frozen=True)
+class Issue:
+    id: str
+    fingerprint: str
+    title: str
+    description: str
+    diagnostic_type: str | None
+    diagnostic_code: str | None
+    file: str | None
+    line: int | None
+    column: int | None
+    end_line: int | None
+    end_column: int | None
+    status: str
+    suggested_fix: str | None
+    documentation_url: str | None
+    traceback: str | None
+    created_at: str
+    updated_at: str
+    resolved_at: str | None
+
+
+def _issue_from_row(row) -> Issue:
+    return Issue(
+        id=row["id"],
+        fingerprint=row["fingerprint"],
+        title=row["title"],
+        description=row["description"],
+        diagnostic_type=row["diagnostic_type"],
+        diagnostic_code=row["diagnostic_code"],
+        file=row["file"],
+        line=row["line"],
+        column=row["column"],
+        end_line=row["end_line"],
+        end_column=row["end_column"],
+        status=row["status"],
+        suggested_fix=row["suggested_fix"],
+        documentation_url=row["documentation_url"],
+        traceback=row["traceback"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+        resolved_at=row["resolved_at"],
+    )
+
+
+def _comment_from_row(row) -> Comment:
+    return Comment(
+        id=row["id"],
+        issue_id=row["issue_id"],
+        author=row["author"],
+        body=row["body"],
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
+class IssueStore:
+    def __init__(self, database_path: str | Path | None = None):
+        self.database_path = initialize_database(database_path)
+
+    @staticmethod
+    def _validate_status(status: str) -> None:
+        if status not in VALID_STATUSES:
+            valid_values = ", ".join(sorted(VALID_STATUSES))
+            raise ValueError(f"Invalid status '{status}'. Expected one of: {valid_values}")
+
+    def create_issue(
+        self,
+        *,
+        title: str,
+        description: str,
+        diagnostic_type: str | None = None,
+        diagnostic_code: str | None = None,
+        file: str | None = None,
+        line: int | None = None,
+        column: int | None = None,
+        end_line: int | None = None,
+        end_column: int | None = None,
+        status: str = "open",
+        suggested_fix: str | None = None,
+        documentation_url: str | None = None,
+        traceback: str | None = None,
+        fingerprint: str | None = None,
+    ) -> Issue:
+        if not title.strip():
+            raise ValueError("Issue title cannot be empty.")
+        if not description.strip():
+            raise ValueError("Issue description cannot be empty.")
+        self._validate_status(status)
+
+        fingerprint = fingerprint or self.build_fingerprint(
+            diagnostic_type,
+            diagnostic_code,
+            file,
+            line,
+            description,
+        )
+        timestamp = utc_timestamp()
+
+        with database_connection(self.database_path) as connection, connection:
+            connection.execute(
+                """
+                    INSERT INTO issues (
+                        id, fingerprint, title, description, diagnostic_type,
+                        diagnostic_code, file, line, column, end_line, end_column,
+                        status, suggested_fix, documentation_url, traceback,
+                        created_at, updated_at, resolved_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                (
+                    generate_uuid(),
+                    fingerprint,
+                    title.strip(),
+                    description.strip(),
+                    diagnostic_type,
+                    diagnostic_code,
+                    file,
+                    line,
+                    column,
+                    end_line,
+                    end_column,
+                    status,
+                    suggested_fix,
+                    documentation_url,
+                    traceback,
+                    timestamp,
+                    timestamp,
+                    timestamp if status in {"resolved", "closed"} else None,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM issues WHERE fingerprint = ?",
+                (fingerprint,),
+            ).fetchone()
+        return _issue_from_row(row)
+
+    def get_issue(self, issue_id: str) -> Issue | None:
+        with database_connection(self.database_path) as connection:
+            row = connection.execute(
+                "SELECT * FROM issues WHERE id = ?",
+                (issue_id,),
+            ).fetchone()
+        return _issue_from_row(row) if row else None
+
+    def get_issue_by_fingerprint(self, fingerprint: str) -> Issue | None:
+        with database_connection(self.database_path) as connection:
+            row = connection.execute(
+                "SELECT * FROM issues WHERE fingerprint = ?",
+                (fingerprint,),
+            ).fetchone()
+        return _issue_from_row(row) if row else None
+
+    def list_issues(
+        self,
+        *,
+        status: str | None = None,
+        diagnostic_type: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[Issue]:
+        if status is not None:
+            self._validate_status(status)
+        if diagnostic_type is not None:
+            diagnostic_type = diagnostic_type.strip()
+            if not diagnostic_type:
+                raise ValueError("diagnostic_type cannot be empty")
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        if offset < 0:
+            raise ValueError("offset cannot be negative")
+
+        with database_connection(self.database_path) as connection:
+            if status is None and diagnostic_type is None:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM issues
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (limit, offset),
+                ).fetchall()
+            elif status is not None and diagnostic_type is None:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM issues
+                    WHERE status = ?
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (status, limit, offset),
+                ).fetchall()
+            elif status is None:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM issues
+                    WHERE diagnostic_type = ?
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (diagnostic_type, limit, offset),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT * FROM issues
+                    WHERE status = ? AND diagnostic_type = ?
+                    ORDER BY created_at DESC
+                    LIMIT ? OFFSET ?
+                    """,
+                    (status, diagnostic_type, limit, offset),
+                ).fetchall()
+        return [_issue_from_row(row) for row in rows]
+
+    def update_issue(
+        self,
+        issue_id: str,
+        *,
+        status: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+    ) -> Issue | None:
+        if status is not None:
+            self._validate_status(status)
+
+        updates = []
+        parameters = []
+        if status is not None:
+            updates.append("status = ?")
+            parameters.append(status)
+            updates.append("resolved_at = ?")
+            parameters.append(
+                utc_timestamp()
+                if status in {"resolved", "closed"}
+                else None
+            )
+        if title is not None:
+            if not title.strip():
+                raise ValueError("Issue title cannot be empty.")
+            updates.append("title = ?")
+            parameters.append(title.strip())
+        if description is not None:
+            if not description.strip():
+                raise ValueError("Issue description cannot be empty.")
+            updates.append("description = ?")
+            parameters.append(description.strip())
+        if not updates:
+            return self.get_issue(issue_id)
+
+        updates.append("updated_at = ?")
+        parameters.append(utc_timestamp())
+        parameters.append(issue_id)
+
+        with database_connection(self.database_path) as connection, connection:
+            connection.execute(
+                f"""
+                    UPDATE issues
+                    SET {", ".join(updates)}
+                    WHERE id = ?
+                    """,
+                parameters,
+            )
+            row = connection.execute(
+                "SELECT * FROM issues WHERE id = ?",
+                (issue_id,),
+            ).fetchone()
+        return _issue_from_row(row) if row else None
+
+    def add_comment(
+        self,
+        issue_id: str,
+        body: str,
+        *,
+        author: str | None = None,
+    ) -> Comment | None:
+        if not body.strip():
+            raise ValueError("Comment body cannot be empty.")
+
+        timestamp = utc_timestamp()
+        with database_connection(self.database_path) as connection, connection:
+            issue = connection.execute(
+                "SELECT id FROM issues WHERE id = ?",
+                (issue_id,),
+            ).fetchone()
+            if issue is None:
+                return None
+
+            comment_id = generate_uuid()
+            connection.execute(
+                """
+                    INSERT INTO comments (
+                        id, issue_id, author, body, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                (
+                    comment_id,
+                    issue_id,
+                    author,
+                    body.strip(),
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM comments WHERE id = ?",
+                (comment_id,),
+            ).fetchone()
+        return _comment_from_row(row)
+
+    def list_comments(self, issue_id: str) -> list[Comment]:
+        with database_connection(self.database_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM comments
+                WHERE issue_id = ?
+                ORDER BY created_at ASC
+                """,
+                (issue_id,),
+            ).fetchall()
+        return [_comment_from_row(row) for row in rows]
+
+    @staticmethod
+    def build_fingerprint(
+        diagnostic_type: str | None,
+        diagnostic_code: str | None,
+        file: str | None,
+        line: int | None,
+        description: str,
+    ) -> str:
+        normalized_message = " ".join(description.lower().split())
+        if len(normalized_message) > 240:
+            normalized_message = normalized_message[:240]
+        return "|".join((
+            diagnostic_type or "unknown",
+            diagnostic_code or "unknown",
+            file or "unknown",
+            str(line or ""),
+            normalized_message,
+        ))
+
+    def create_from_diagnostic(self, diagnostic: dict) -> Issue:
+        diagnostic_type = diagnostic.get("type")
+        diagnostic_code = diagnostic.get("code")
+        file = diagnostic.get("file")
+        line = diagnostic.get("line")
+        message = diagnostic.get("message") or str(diagnostic_code or "Diagnostic")
+        fingerprint = self.build_fingerprint(
+            diagnostic_type,
+            diagnostic_code,
+            file,
+            line,
+            message,
+        )
+
+        existing = self.get_issue_by_fingerprint(fingerprint)
+        if existing is not None:
+            return existing
+
+        fix = diagnostic.get("fix")
+        suggested_fix = (
+            json.dumps(fix, sort_keys=True)
+            if isinstance(fix, dict)
+            else fix
+        )
+        title = f"{diagnostic_code}: {diagnostic.get('message', 'Debugging issue')}"[:200]
+
+        return self.create_issue(
+            title=title,
+            description=message,
+            diagnostic_type=diagnostic_type,
+            diagnostic_code=diagnostic_code,
+            file=file,
+            line=line,
+            column=diagnostic.get("column"),
+            end_line=diagnostic.get("end_line"),
+            end_column=diagnostic.get("end_column"),
+            status=diagnostic.get("status", "open"),
+            suggested_fix=suggested_fix,
+            documentation_url=diagnostic.get("documentation_url"),
+            traceback=diagnostic.get("traceback"),
+            fingerprint=fingerprint,
+        )
+
+    def create_from_analyzer_result(self, result: dict) -> list[Issue]:
+        issues = []
+        for diagnostic in result.get("issues", []):
+            issue_diagnostic = dict(diagnostic)
+            issue_diagnostic.setdefault("traceback", result.get("traceback"))
+            issues.append(self.create_from_diagnostic(issue_diagnostic))
+        return issues

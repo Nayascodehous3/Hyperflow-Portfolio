@@ -1,6 +1,7 @@
+from app.ai.router import router as ai_router
+from app.debugging.routes import router as debugging_router
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.ai.router import router as ai_router
 
 app = FastAPI(title="HyperFlow Backend")
 
@@ -12,6 +13,7 @@ app.add_middleware(
 )
 
 app.include_router(ai_router)
+app.include_router(debugging_router)
 
 @app.get("/")
 def health_check():
