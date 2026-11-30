@@ -13,6 +13,29 @@ Build the debugging and team coordination feature here.
 - Coordinate issue and comment updates with the frontend using the agreed API and WebSocket event formats.
 - Help verify the features work together during integration.
 
+## Issue dashboard summary API
+
+`GET /api/issues/summary` returns database-wide issue counts without
+pagination or diagnostic fields:
+
+```json
+{
+  "total_issues": 12,
+  "open_issues": 4,
+  "in_progress_issues": 2,
+  "resolved_issues": 3,
+  "closed_issues": 3,
+  "resolution_rate": 0.5
+}
+```
+
+`resolution_rate` is a fraction from 0 to 1, calculated as
+`(resolved_issues + closed_issues) / total_issues`, and is `0.0` when there
+are no issues. Counting `closed` issues toward the resolution rate is a
+proposed contract decision pending team approval. The endpoint aggregates
+all issue rows in one SQLite query; it does not derive totals from paginated
+issue lists.
+
 ## Code sharing API
 
 Code snippets are stored as plain text and are never executed.

@@ -49,6 +49,16 @@ class Issue:
     resolved_at: str | None
 
 
+@dataclass(frozen=True)
+class IssueSummary:
+    total_issues: int
+    open_issues: int
+    in_progress_issues: int
+    resolved_issues: int
+    closed_issues: int
+    resolution_rate: float
+
+
 def _issue_from_row(row) -> Issue:
     return Issue(
         id=row["id"],
@@ -239,6 +249,45 @@ class IssueStore:
                     (status, diagnostic_type, limit, offset),
                 ).fetchall()
         return [_issue_from_row(row) for row in rows]
+
+    def get_issue_summary(self) -> IssueSummary:
+        with database_connection(self.database_path) as connection:
+            row = connection.execute(
+                """
+                WITH counts AS (
+                    SELECT
+                        COUNT(*) AS total_issues,
+                        COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END), 0)
+                            AS open_issues,
+                        COALESCE(SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END), 0)
+                            AS in_progress_issues,
+                        COALESCE(SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END), 0)
+                            AS resolved_issues,
+                        COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0)
+                            AS closed_issues
+                    FROM issues
+                )
+                SELECT
+                    total_issues,
+                    open_issues,
+                    in_progress_issues,
+                    resolved_issues,
+                    closed_issues,
+                    CASE
+                        WHEN total_issues = 0 THEN 0.0
+                        ELSE 1.0 * (resolved_issues + closed_issues) / total_issues
+                    END AS resolution_rate
+                FROM counts
+                """
+            ).fetchone()
+        return IssueSummary(
+            total_issues=row["total_issues"],
+            open_issues=row["open_issues"],
+            in_progress_issues=row["in_progress_issues"],
+            resolved_issues=row["resolved_issues"],
+            closed_issues=row["closed_issues"],
+            resolution_rate=row["resolution_rate"],
+        )
 
     def update_issue(
         self,

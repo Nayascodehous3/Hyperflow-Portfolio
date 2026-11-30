@@ -1,8 +1,15 @@
+import math
 import re
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 
 class IssueStatus(str, Enum):
@@ -100,6 +107,44 @@ class IssueResponse(BaseModel):
 
 class IssueListResponse(BaseModel):
     issues: list[IssueResponse]
+
+
+class IssueSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_issues: int = Field(ge=0, strict=True)
+    open_issues: int = Field(ge=0, strict=True)
+    in_progress_issues: int = Field(ge=0, strict=True)
+    resolved_issues: int = Field(ge=0, strict=True)
+    closed_issues: int = Field(ge=0, strict=True)
+    resolution_rate: float = Field(ge=0.0, le=1.0)
+
+    @field_validator("resolution_rate")
+    @classmethod
+    def validate_finite_resolution_rate(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("resolution_rate must be finite")
+        return value
+
+    @model_validator(mode="after")
+    def validate_summary_consistency(self) -> "IssueSummaryResponse":
+        status_total = (
+            self.open_issues
+            + self.in_progress_issues
+            + self.resolved_issues
+            + self.closed_issues
+        )
+        if self.total_issues != status_total:
+            raise ValueError("total_issues must equal the status counts")
+
+        expected_rate = (
+            (self.resolved_issues + self.closed_issues) / self.total_issues
+            if self.total_issues
+            else 0.0
+        )
+        if self.resolution_rate != expected_rate:
+            raise ValueError("resolution_rate must match the status counts")
+        return self
 
 
 class IssueExplanationResponse(BaseModel):

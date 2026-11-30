@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+import sqlite3
 import threading
 from typing import Annotated
 
@@ -17,6 +18,7 @@ from fastapi import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
+from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from .ai_explanation import (
@@ -44,6 +46,7 @@ from .schemas import (
     IssueListResponse,
     IssueResponse,
     IssueStatus,
+    IssueSummaryResponse,
     IssueUpdateRequest,
 )
 from .websocket_manager import WebSocketConnectionManager
@@ -331,6 +334,24 @@ def list_issues(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Issues could not be retrieved.",
         ) from error
+
+
+@router.get("/summary", response_model=IssueSummaryResponse)
+def get_issue_summary(
+    store: Annotated[IssueStore, Depends(get_issue_store)],
+):
+    try:
+        summary = store.get_issue_summary()
+        return IssueSummaryResponse.model_validate(summary.__dict__)
+    except (sqlite3.Error, ValidationError) as error:
+        logger.error(
+            "Issue summary retrieval failed (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Issue summary could not be retrieved.",
+        ) from None
 
 
 @router.get("/{issue_id}", response_model=IssueResponse)

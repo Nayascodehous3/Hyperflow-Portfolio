@@ -28,6 +28,15 @@ export interface IssueListResponse {
   issues: DebuggingIssue[];
 }
 
+export interface IssueSummary {
+  total_issues: number;
+  open_issues: number;
+  in_progress_issues: number;
+  resolved_issues: number;
+  closed_issues: number;
+  resolution_rate: number;
+}
+
 export interface IssueListParams {
   status?: IssueStatus;
   diagnostic_type?: DiagnosticType;
@@ -177,6 +186,14 @@ function isNullableInteger(value: unknown): value is number | null {
   return value === null || (typeof value === "number" && Number.isInteger(value));
 }
 
+function isNonNegativeSafeInteger(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0
+  );
+}
+
 export function isDebuggingIssue(value: unknown): value is DebuggingIssue {
   if (!isRecord(value)) return false;
   return (
@@ -206,6 +223,38 @@ export function isIssueListResponse(value: unknown): value is IssueListResponse 
     isRecord(value) &&
     Array.isArray(value.issues) &&
     value.issues.every(isDebuggingIssue)
+  );
+}
+
+export function isIssueSummary(value: unknown): value is IssueSummary {
+  if (!isRecord(value) || Object.keys(value).length !== 6) return false;
+  if (
+    !isNonNegativeSafeInteger(value.total_issues) ||
+    !isNonNegativeSafeInteger(value.open_issues) ||
+    !isNonNegativeSafeInteger(value.in_progress_issues) ||
+    !isNonNegativeSafeInteger(value.resolved_issues) ||
+    !isNonNegativeSafeInteger(value.closed_issues)
+  ) {
+    return false;
+  }
+
+  const statusTotal =
+    value.open_issues +
+    value.in_progress_issues +
+    value.resolved_issues +
+    value.closed_issues;
+  const expectedRate =
+    value.total_issues === 0
+      ? 0
+      : (value.resolved_issues + value.closed_issues) / value.total_issues;
+  return (
+    Number.isSafeInteger(statusTotal) &&
+    value.total_issues === statusTotal &&
+    typeof value.resolution_rate === "number" &&
+    Number.isFinite(value.resolution_rate) &&
+    value.resolution_rate >= 0 &&
+    value.resolution_rate <= 1 &&
+    value.resolution_rate === expectedRate
   );
 }
 

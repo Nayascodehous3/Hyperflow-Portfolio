@@ -6,6 +6,7 @@ import {
   isCommentListResponse,
   isDebuggingIssue,
   isIssueListResponse,
+  isIssueSummary,
   isTeamComment,
   type AIExplanation,
   type ApiErrorResponse,
@@ -18,6 +19,7 @@ import {
   type IssueCreateRequest,
   type IssueListParams,
   type IssueListResponse,
+  type IssueSummary,
   type IssueStatusUpdateRequest,
   type RelatedListPagination,
   type TeamComment,
@@ -47,6 +49,7 @@ export interface DebuggingApi {
     params?: IssueListParams,
     options?: RequestOptions,
   ): Promise<IssueListResponse>;
+  getIssueSummary(options?: RequestOptions): Promise<IssueSummary>;
   createIssue(
     request: IssueCreateRequest,
     options?: RequestOptions,
@@ -372,6 +375,15 @@ export function createDebuggingApi(
 
   return {
     listIssues,
+    getIssueSummary: (requestOptions) =>
+      requestJson(
+        "/api/issues/summary",
+        "GET",
+        undefined,
+        isIssueSummary,
+        200,
+        requestOptions,
+      ),
     createIssue: (request, requestOptions) =>
       requestJson(
         "/api/issues",

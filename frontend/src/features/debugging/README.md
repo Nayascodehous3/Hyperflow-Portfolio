@@ -68,11 +68,11 @@ errors.
 
 The client mirrors backend validation limits: issue-list limits are 1–100 with
 a non-negative offset (defaults 100 and 0); snippet/comment limits are 1–100
-with offsets from 0 to 1,000,000 (defaults 50 and 0). The API returns arrays
-without total-count metadata. `GET /api/issues` also has no status-count
-summary, so a page's array length is not a dashboard-wide count. Do not label
-partial results as totals; coordinate a backend summary contract if accurate
-aggregate counts are required.
+with offsets from 0 to 1,000,000 (defaults 50 and 0). List responses are
+paginated and have no total-count metadata; do not label a page's array length
+as a dashboard-wide count. `getIssueSummary()` retrieves database-wide counts
+and a `resolution_rate` fraction from 0 to 1. Its proposed semantics count
+both `resolved` and `closed` issues as resolved, pending team approval.
 
 The backend validates issue titles (1–200 characters), descriptions
 (1–10,000), diagnostic type/code (at most 100 each), relative filenames (at
@@ -105,6 +105,12 @@ respects the distinct event payloads:
 - The issue channel receives `issue.created` and `issue.updated` with the full
   issue response, and `comment.created` / `snippet.created` with their
   corresponding response shapes.
+
+For a future dashboard, subscribe to the issue-list channel and refetch
+`getIssueSummary()` after `issue.created` or `issue.updated`; do not try to
+derive counts from an individual event. Refetch in `onReconnected` as well,
+because WebSocket notifications are not replayed after a disconnect. Debounce
+bursts if needed and dispose the socket with the dashboard view.
 
 The client reports `connecting`, `connected`, `reconnecting`, `disconnected`,
 and `disposed` states. It retries unexpected disconnects at bounded exponential
