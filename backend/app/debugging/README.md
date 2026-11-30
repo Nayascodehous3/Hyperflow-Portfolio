@@ -91,3 +91,123 @@ publicly until authentication and issue-level authorization are added.
 Comment creation returns the persisted comment only after the database
 transaction commits. A future WebSocket integration can publish a
 `comment.created` event using that returned comment.
+
+## Real-time WebSocket collaboration
+
+The debugging router exposes two read-only notification channels:
+
+- `WS /api/issues/ws` — issue-list subscribers receive only `issue.created`
+  and `issue.updated`. Each event's `data` contains exactly `id`, `status`,
+  `created_at`, and `updated_at`.
+- `WS /api/issues/{issue_id}/ws` — subscribers receive `issue.created` and
+  `issue.updated` with the sanitized issue response fields, plus
+  `comment.created` and `snippet.created` with the corresponding existing
+  comment or snippet response fields. The issue must exist before a
+  connection is accepted.
+
+Every event uses this envelope:
+
+```json
+{
+  "type": "comment.created",
+  "data": {
+    "id": "comment-uuid",
+    "issue_id": "issue-uuid",
+    "author": "Member 5",
+    "body": "I reproduced the issue.",
+    "created_at": "2026-11-29T18:40:06Z",
+    "updated_at": "2026-11-29T18:40:06Z"
+  }
+}
+```
+
+The `type` values are `issue.created`, `issue.updated`, `comment.created`,
+and `snippet.created`. The issue-list channel never receives comment bodies,
+snippet content, tracebacks, or other diagnostic details. Issue-specific
+events use the existing response schemas and issue-response sanitization.
+Events are emitted only after the related database operation commits.
+Duplicate issue submissions do not emit `issue.created`. The channels are
+receive-only; clients sending application messages are disconnected.
+
+Install the WebSocket protocol backend in the project virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install websockets
+```
+
+For a local-only server, configure the allowed browser origins and bind
+Uvicorn to loopback:
+
+```powershell
+$env:HYPERFLOW_WS_ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --ws websockets
+```
+
+`HYPERFLOW_WS_ALLOWED_ORIGINS` is a comma-separated exact-match list. By
+default, localhost origins on ports 3000 and 5173 are allowed. Browser
+connections from other origins are rejected. Clients without an `Origin`
+header are rejected by default; `HYPERFLOW_WS_ALLOW_MISSING_ORIGIN=true` can
+allow trusted non-browser clients during local development. An Origin header
+is not an identity check and can be supplied by non-browser clients.
+
+The in-memory connection manager allows at most 100 simultaneous connections
+per worker and 20 subscribers per issue by default. Configure these limits
+with `HYPERFLOW_WS_MAX_CONNECTIONS` and
+`HYPERFLOW_WS_MAX_CONNECTIONS_PER_ISSUE`. Each send has a 2-second timeout by
+default; `HYPERFLOW_WS_SEND_TIMEOUT_SECONDS` can change it. Failed or slow
+connections are removed. Delivery uses bounded concurrent fan-out without a
+persistent queue, and delivery errors are logged without changing an already
+committed HTTP response.
+
+### Two-client local demonstration
+
+1. Start the loopback-only server using the command above.
+2. In another PowerShell terminal, create an issue and keep its ID:
+
+   ```powershell
+   $body = @{ title = "Live collaboration demo"; description = "Demo issue for WebSocket updates" } | ConvertTo-Json
+   $issue = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/issues -ContentType application/json -Body $body
+   $issue.id
+   ```
+
+3. In two more terminals, start one issue-list client and one client for that
+   issue. Replace `<ISSUE_ID>` with the ID from the previous command:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -c "from websockets.sync.client import connect; ws=connect('ws://127.0.0.1:8000/api/issues/ws', origin='http://localhost:3000'); print('list channel connected'); print(ws.recv()); ws.close()"
+   ```
+
+   ```powershell
+   .\.venv\Scripts\python.exe -c "from websockets.sync.client import connect; ws=connect('ws://127.0.0.1:8000/api/issues/<ISSUE_ID>/ws', origin='http://localhost:3000'); print('issue channel connected'); print(ws.recv()); ws.close()"
+   ```
+
+4. After both clients report that they are connected, update the issue:
+
+   ```powershell
+   $body = @{ status = "in_progress" } | ConvertTo-Json
+   Invoke-RestMethod -Method Patch -Uri http://127.0.0.1:8000/api/issues/<ISSUE_ID> -ContentType application/json -Body $body
+   ```
+
+   Both clients should print an `issue.updated` event. The list client sees
+   only the four metadata fields; the issue client receives the issue response.
+
+### Recovery and deployment limitations
+
+Delivery is best-effort, not a durable event log; disconnected clients do not
+receive replayed events and there is no event cursor. After reconnecting,
+clients should fetch the current issue with `GET /api/issues/{issue_id}` and
+refetch comments and snippets with their paginated GET endpoints, deduplicating
+records by ID. Refetching after the socket is established also covers updates
+that raced with reconnection.
+
+The connection manager is in memory and works only within one server worker.
+Use one worker for local demonstrations. A multi-worker or multi-host
+deployment needs shared pub/sub infrastructure so all workers can deliver
+events to their local connections.
+
+Authentication and authorization remain unimplemented. Issue IDs and Origin
+validation are not authorization: any client that can reach the service may
+subscribe to any known issue and receive its diagnostic details. The current
+author fields are unverified, and this feature is not suitable for public
+deployment until authentication and issue-level access control are added.
+Keep the demonstration bound to localhost.

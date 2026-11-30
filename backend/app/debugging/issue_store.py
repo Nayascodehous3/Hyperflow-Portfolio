@@ -388,6 +388,13 @@ class IssueStore:
         ))
 
     def create_from_diagnostic(self, diagnostic: dict) -> Issue:
+        issue, _ = self.create_from_diagnostic_with_status(diagnostic)
+        return issue
+
+    def create_from_diagnostic_with_status(
+        self,
+        diagnostic: dict,
+    ) -> tuple[Issue, bool]:
         diagnostic_type = diagnostic.get("type")
         diagnostic_code = diagnostic.get("code")
         file = diagnostic.get("file")
@@ -401,34 +408,70 @@ class IssueStore:
             message,
         )
 
-        existing = self.get_issue_by_fingerprint(fingerprint)
-        if existing is not None:
-            return existing
+        with database_connection(self.database_path) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT * FROM issues WHERE fingerprint = ?",
+                (fingerprint,),
+            ).fetchone()
+            if existing is not None:
+                return _issue_from_row(existing), False
 
-        fix = diagnostic.get("fix")
-        suggested_fix = (
-            json.dumps(fix, sort_keys=True)
-            if isinstance(fix, dict)
-            else fix
-        )
-        title = f"{diagnostic_code}: {diagnostic.get('message', 'Debugging issue')}"[:200]
+            fix = diagnostic.get("fix")
+            suggested_fix = (
+                json.dumps(fix, sort_keys=True)
+                if isinstance(fix, dict)
+                else fix
+            )
+            title = (
+                f"{diagnostic_code}: "
+                f"{diagnostic.get('message', 'Debugging issue')}"
+            )[:200]
+            if not title.strip() or not message.strip():
+                raise ValueError("Issue title and description cannot be empty.")
+            status = diagnostic.get("status", "open")
+            self._validate_status(status)
 
-        return self.create_issue(
-            title=title,
-            description=message,
-            diagnostic_type=diagnostic_type,
-            diagnostic_code=diagnostic_code,
-            file=file,
-            line=line,
-            column=diagnostic.get("column"),
-            end_line=diagnostic.get("end_line"),
-            end_column=diagnostic.get("end_column"),
-            status=diagnostic.get("status", "open"),
-            suggested_fix=suggested_fix,
-            documentation_url=diagnostic.get("documentation_url"),
-            traceback=diagnostic.get("traceback"),
-            fingerprint=fingerprint,
-        )
+            timestamp = utc_timestamp()
+            issue_id = generate_uuid()
+            cursor = connection.execute(
+                """
+                INSERT INTO issues (
+                    id, fingerprint, title, description, diagnostic_type,
+                    diagnostic_code, file, line, column, end_line, end_column,
+                    status, suggested_fix, documentation_url, traceback,
+                    created_at, updated_at, resolved_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(fingerprint) DO NOTHING
+                """,
+                (
+                    issue_id,
+                    fingerprint,
+                    title.strip(),
+                    message.strip(),
+                    diagnostic_type,
+                    diagnostic_code,
+                    file,
+                    line,
+                    diagnostic.get("column"),
+                    diagnostic.get("end_line"),
+                    diagnostic.get("end_column"),
+                    status,
+                    suggested_fix,
+                    diagnostic.get("documentation_url"),
+                    diagnostic.get("traceback"),
+                    timestamp,
+                    timestamp,
+                    timestamp if status in {"resolved", "closed"} else None,
+                ),
+            )
+            row = connection.execute(
+                "SELECT * FROM issues WHERE fingerprint = ?",
+                (fingerprint,),
+            ).fetchone()
+            if row is None:
+                raise RuntimeError("Issue creation completed without a stored row.")
+        return _issue_from_row(row), cursor.rowcount == 1
 
     def create_from_analyzer_result(self, result: dict) -> list[Issue]:
         issues = []
