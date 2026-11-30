@@ -1,0 +1,321 @@
+export type IssueStatus = "open" | "in_progress" | "resolved" | "closed";
+
+// The backend accepts free-form diagnostic_type strings rather than an enum.
+export type DiagnosticType = string;
+
+export interface DebuggingIssue {
+  id: string;
+  fingerprint: string;
+  title: string;
+  description: string;
+  diagnostic_type: DiagnosticType | null;
+  diagnostic_code: string | null;
+  file: string | null;
+  line: number | null;
+  column: number | null;
+  end_line: number | null;
+  end_column: number | null;
+  status: IssueStatus;
+  suggested_fix: string | null;
+  documentation_url: string | null;
+  traceback: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface IssueListResponse {
+  issues: DebuggingIssue[];
+}
+
+export interface IssueListParams {
+  status?: IssueStatus;
+  diagnostic_type?: DiagnosticType;
+  limit?: number;
+  offset?: number;
+}
+
+export interface RelatedListPagination {
+  limit?: number;
+  offset?: number;
+}
+
+export interface IssueCreateRequest {
+  title: string;
+  description: string;
+  diagnostic_type?: DiagnosticType | null;
+  diagnostic_code?: string | null;
+  file?: string | null;
+  line?: number | null;
+  column?: number | null;
+  end_line?: number | null;
+  end_column?: number | null;
+  status?: IssueStatus;
+  suggested_fix?: string | null;
+  documentation_url?: string | null;
+  traceback?: string | null;
+}
+
+export interface IssueStatusUpdateRequest {
+  status: IssueStatus;
+}
+
+export interface CodeSnippet {
+  id: string;
+  issue_id: string;
+  author: string;
+  language: string;
+  filename: string;
+  content: string;
+  created_at: string;
+}
+
+export interface CodeSnippetListResponse {
+  snippets: CodeSnippet[];
+}
+
+export interface CodeSnippetCreateRequest {
+  author: string;
+  language: string;
+  filename: string;
+  content: string;
+}
+
+export interface TeamComment {
+  id: string;
+  issue_id: string;
+  author: string | null;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CommentListResponse {
+  comments: TeamComment[];
+}
+
+export interface CommentCreateRequest {
+  author: string;
+  body: string;
+}
+
+export interface AIExplanation {
+  issue_id: string;
+  explanation: string;
+  root_cause: string;
+  suggested_fix: string;
+  prevention_tips: string[];
+  provider: "mock";
+  generated_at: string;
+}
+
+export interface ApiValidationError {
+  loc: Array<string | number>;
+  msg: string;
+  type: string;
+}
+
+export interface ApiErrorResponse {
+  detail: string | ApiValidationError[];
+}
+
+export interface IssueListEventData {
+  id: string;
+  status: IssueStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export type WebSocketEvent<Type extends string, Data> = {
+  type: Type;
+  data: Data;
+};
+
+export type IssueListWebSocketEvent =
+  | WebSocketEvent<"issue.created", IssueListEventData>
+  | WebSocketEvent<"issue.updated", IssueListEventData>;
+
+export type IssueWebSocketEvent =
+  | WebSocketEvent<"issue.created", DebuggingIssue>
+  | WebSocketEvent<"issue.updated", DebuggingIssue>
+  | WebSocketEvent<"comment.created", TeamComment>
+  | WebSocketEvent<"snippet.created", CodeSnippet>;
+
+export type DebuggingWebSocketEvent =
+  | IssueListWebSocketEvent
+  | IssueWebSocketEvent;
+
+export type WebSocketChannel =
+  | { kind: "issues" }
+  | { kind: "issue"; issueId: string };
+
+export type ConnectionState =
+  | "connecting"
+  | "connected"
+  | "reconnecting"
+  | "disconnected"
+  | "disposed";
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isIssueStatus(value: unknown): value is IssueStatus {
+  return (
+    value === "open" ||
+    value === "in_progress" ||
+    value === "resolved" ||
+    value === "closed"
+  );
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isNullableInteger(value: unknown): value is number | null {
+  return value === null || (typeof value === "number" && Number.isInteger(value));
+}
+
+export function isDebuggingIssue(value: unknown): value is DebuggingIssue {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.fingerprint === "string" &&
+    typeof value.title === "string" &&
+    typeof value.description === "string" &&
+    isNullableString(value.diagnostic_type) &&
+    isNullableString(value.diagnostic_code) &&
+    isNullableString(value.file) &&
+    isNullableInteger(value.line) &&
+    isNullableInteger(value.column) &&
+    isNullableInteger(value.end_line) &&
+    isNullableInteger(value.end_column) &&
+    isIssueStatus(value.status) &&
+    isNullableString(value.suggested_fix) &&
+    isNullableString(value.documentation_url) &&
+    isNullableString(value.traceback) &&
+    typeof value.created_at === "string" &&
+    typeof value.updated_at === "string" &&
+    isNullableString(value.resolved_at)
+  );
+}
+
+export function isIssueListResponse(value: unknown): value is IssueListResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.issues) &&
+    value.issues.every(isDebuggingIssue)
+  );
+}
+
+export function isCodeSnippet(value: unknown): value is CodeSnippet {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.issue_id === "string" &&
+    typeof value.author === "string" &&
+    typeof value.language === "string" &&
+    typeof value.filename === "string" &&
+    typeof value.content === "string" &&
+    typeof value.created_at === "string"
+  );
+}
+
+export function isCodeSnippetListResponse(
+  value: unknown,
+): value is CodeSnippetListResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.snippets) &&
+    value.snippets.every(isCodeSnippet)
+  );
+}
+
+export function isTeamComment(value: unknown): value is TeamComment {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.issue_id === "string" &&
+    isNullableString(value.author) &&
+    typeof value.body === "string" &&
+    typeof value.created_at === "string" &&
+    typeof value.updated_at === "string"
+  );
+}
+
+export function isCommentListResponse(
+  value: unknown,
+): value is CommentListResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.comments) &&
+    value.comments.every(isTeamComment)
+  );
+}
+
+export function isAIExplanation(value: unknown): value is AIExplanation {
+  return (
+    isRecord(value) &&
+    typeof value.issue_id === "string" &&
+    typeof value.explanation === "string" &&
+    typeof value.root_cause === "string" &&
+    typeof value.suggested_fix === "string" &&
+    Array.isArray(value.prevention_tips) &&
+    value.prevention_tips.every((tip) => typeof tip === "string") &&
+    value.provider === "mock" &&
+    typeof value.generated_at === "string"
+  );
+}
+
+export function isApiErrorResponse(value: unknown): value is ApiErrorResponse {
+  if (!isRecord(value)) return false;
+  if (typeof value.detail === "string") return true;
+  return (
+    Array.isArray(value.detail) &&
+    value.detail.every(
+      (item) =>
+        isRecord(item) &&
+        Array.isArray(item.loc) &&
+        item.loc.every(
+          (part) => typeof part === "string" || typeof part === "number",
+        ) &&
+        typeof item.msg === "string" &&
+        typeof item.type === "string",
+    )
+  );
+}
+
+function isIssueListEventData(value: unknown): value is IssueListEventData {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === 4 &&
+    typeof value.id === "string" &&
+    isIssueStatus(value.status) &&
+    typeof value.created_at === "string" &&
+    typeof value.updated_at === "string"
+  );
+}
+
+export function isIssueListWebSocketEvent(
+  value: unknown,
+): value is IssueListWebSocketEvent {
+  return (
+    isRecord(value) &&
+    Object.keys(value).length === 2 &&
+    (value.type === "issue.created" || value.type === "issue.updated") &&
+    isIssueListEventData(value.data)
+  );
+}
+
+export function isIssueWebSocketEvent(
+  value: unknown,
+): value is IssueWebSocketEvent {
+  if (!isRecord(value)) return false;
+  if (value.type === "issue.created" || value.type === "issue.updated") {
+    return isDebuggingIssue(value.data);
+  }
+  if (value.type === "comment.created") return isTeamComment(value.data);
+  if (value.type === "snippet.created") return isCodeSnippet(value.data);
+  return false;
+}
