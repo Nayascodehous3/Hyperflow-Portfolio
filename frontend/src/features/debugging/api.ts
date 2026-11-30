@@ -7,6 +7,7 @@ import {
   isDebuggingIssue,
   isIssueListResponse,
   isIssueSummary,
+  isRuntimeAnalysisResponse,
   isStaticAnalysisResponse,
   isTeamComment,
   type AIExplanation,
@@ -23,6 +24,8 @@ import {
   type IssueSummary,
   type IssueStatusUpdateRequest,
   type RelatedListPagination,
+  type RuntimeAnalysisRequest,
+  type RuntimeAnalysisResponse,
   type StaticAnalysisRequest,
   type StaticAnalysisResponse,
   type TeamComment,
@@ -32,6 +35,7 @@ export const DEFAULT_BACKEND_BASE_URL = "http://127.0.0.1:8000";
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const MAX_REQUEST_TIMEOUT_MS = 120_000;
 export const DEFAULT_STATIC_ANALYSIS_TIMEOUT_MS = 45_000;
+export const DEFAULT_RUNTIME_ANALYSIS_TIMEOUT_MS = 60_000;
 const MAX_ISSUE_LIST_LIMIT = 100;
 const MAX_RELATED_LIST_LIMIT = 100;
 const MAX_RELATED_LIST_OFFSET = 1_000_000;
@@ -58,6 +62,10 @@ export interface DebuggingApi {
     request: StaticAnalysisRequest,
     options?: RequestOptions,
   ): Promise<StaticAnalysisResponse>;
+  analyzeRuntime(
+    request: RuntimeAnalysisRequest,
+    options?: RequestOptions,
+  ): Promise<RuntimeAnalysisResponse>;
   createIssue(
     request: IssueCreateRequest,
     options?: RequestOptions,
@@ -261,6 +269,8 @@ export function createDebuggingApi(
   validateTimeout(timeoutMs);
   const staticAnalysisTimeoutMs =
     options.timeoutMs ?? DEFAULT_STATIC_ANALYSIS_TIMEOUT_MS;
+  const runtimeAnalysisTimeoutMs =
+    options.timeoutMs ?? DEFAULT_RUNTIME_ANALYSIS_TIMEOUT_MS;
   const fetcher = options.fetcher ?? globalThis.fetch;
   if (typeof fetcher !== "function") {
     throw new Error("The browser Fetch API is not available.");
@@ -404,6 +414,18 @@ export function createDebuggingApi(
         {
           ...requestOptions,
           timeoutMs: requestOptions?.timeoutMs ?? staticAnalysisTimeoutMs,
+        },
+      ),
+    analyzeRuntime: (request, requestOptions) =>
+      requestJson(
+        "/api/debugging/analyze/runtime",
+        "POST",
+        request,
+        isRuntimeAnalysisResponse,
+        200,
+        {
+          ...requestOptions,
+          timeoutMs: requestOptions?.timeoutMs ?? runtimeAnalysisTimeoutMs,
         },
       ),
     createIssue: (request, requestOptions) =>

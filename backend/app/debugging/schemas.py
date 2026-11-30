@@ -11,6 +11,8 @@ from pydantic import (
     model_validator,
 )
 
+from .runtime_analyzer import APPROVED_DEMONSTRATION_SCRIPTS
+
 
 class IssueStatus(str, Enum):
     open = "open"
@@ -192,6 +194,52 @@ class StaticAnalysisResponse(BaseModel):
             or self.diagnostics_found != len(self.issues)
         ):
             raise ValueError("analysis counts must match persisted issues")
+        return self
+
+
+class RuntimeAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str = Field(
+        min_length=1,
+        max_length=128,
+        json_schema_extra={"enum": sorted(APPROVED_DEMONSTRATION_SCRIPTS)},
+    )
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_DEMONSTRATION_SCRIPTS:
+            raise ValueError("file is not an approved demonstration script")
+        return value
+
+
+class RuntimeAnalysisResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str
+    outcome: Literal["completed", "runtime_error"]
+    issue: IssueResponse | None
+    issue_created: bool
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_DEMONSTRATION_SCRIPTS:
+            raise ValueError("file is not an approved demonstration script")
+        return value
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> "RuntimeAnalysisResponse":
+        if self.outcome == "completed":
+            if self.issue is not None or self.issue_created:
+                raise ValueError("completed analysis cannot include an issue")
+        elif (
+            self.issue is None
+            or self.issue.diagnostic_type != "runtime_error"
+            or self.issue.file != self.file
+        ):
+            raise ValueError("runtime errors must include their persisted issue")
         return self
 
 

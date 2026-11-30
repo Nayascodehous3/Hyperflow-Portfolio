@@ -94,9 +94,80 @@ This feature is for local demonstration only. The API has no authentication or
 authorization; any client that can reach the backend can trigger analysis of
 the two approved files and create issues. Bind the backend to loopback and do
 not expose it publicly. This response contract is proposed and remains subject
-to team approval; `docs/api-contracts.md` has not been changed. The separate
-`/api/debugging` router is not mounted by the default FastAPI application
-until the proposed `backend/app/main.py` registration is approved.
+to team approval; `docs/api-contracts.md` has not been changed. The
+`/api/debugging` router is mounted by the default FastAPI application.
+
+## Runtime analysis API (local demonstration only)
+
+`POST /api/debugging/analyze/runtime` runs one existing approved demonstration
+script and is disabled unless `HYPERFLOW_ENABLE_LOCAL_RUNTIME_ANALYSIS=true`
+is explicitly set. Requests must come from a loopback client and contain
+exactly one field, `file`. The API does not accept Python source, command-line
+arguments, or shell commands.
+
+The endpoint reuses `runtime_analyzer.py` and its existing allowlist without
+expansion:
+
+- `demo_fixtures/sample_debug_clean.py`
+- `demo_fixtures/sample_debug_error.py`
+- `demo_fixtures/qda/01_perfect_qda.py`
+- `demo_fixtures/qda/02_almost_perfect_qda.py`
+- `demo_fixtures/qda/03_really_good_qda.py`
+- `demo_fixtures/qda/04_good_qda.py`
+- `demo_fixtures/qda/05_okay_qda.py`
+- `demo_fixtures/qda/06_bad_qda.py`
+- `demo_fixtures/qda/07_horrible_qda.py`
+- `demo_fixtures/sgd/01_good_sgd.py`
+- `demo_fixtures/sgd/02_perfect_sgd.py`
+- `demo_fixtures/sgd/03_bad_sgd.py`
+- `demo_fixtures/sgd/04_okay_sgd.py`
+
+The reviewed scripts perform local sample calculations or fit scikit-learn
+models against its bundled Wine dataset. They do not write files or access the
+network. The intentionally failing QDA script defaults to a feature-shape
+error. No request-controlled arguments are forwarded. Python isolated mode
+(`-I`) reduces interpreter path customization but is **not a security
+sandbox**. Runtime execution must not be exposed publicly.
+
+Example request:
+
+```json
+{"file": "demo_fixtures/sample_debug_error.py"}
+```
+
+Successful execution returns HTTP 200 with `outcome: "completed"`, a null
+`issue`, and `issue_created: false`. A captured exception returns HTTP 200 with
+`outcome: "runtime_error"` and the sanitized persisted issue in `issue`.
+`issue_created` distinguishes a new issue from a fingerprint duplicate.
+Exception type, message, approved relative filename, line, and sanitized
+traceback are stored in the issue. Standard output is not returned. New issues
+are committed before `issue.created` is published; duplicates preserve the
+existing issue ID, status, timestamps, and dashboard totals and do not publish
+another event. Successful runs and infrastructure failures create no issue.
+
+Infrastructure errors use generic responses: `403` for non-loopback clients,
+`404` for an unavailable approved script, `413` for an oversized script,
+`422` for an invalid request, `500` for internal execution or persistence
+failures, `503` when disabled or the interpreter is unavailable, and `504` on
+the existing subprocess timeout. The analyzer's existing 1 MiB default file
+limit and 30-second default timeout remain in force; its corresponding
+environment settings remain available. If raising
+`HYPERFLOW_RUNTIME_TIMEOUT_SECONDS`, configure the frontend request timeout
+above that value, within the client's 120-second maximum. Tracebacks are
+sanitized for credentials and local paths before persistence and response.
+
+Start a local demo with the setting enabled and Uvicorn bound to loopback:
+
+```powershell
+$env:HYPERFLOW_ENABLE_LOCAL_RUNTIME_ANALYSIS = "true"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+There is no authentication or authorization. The loopback check is a network
+boundary, not an identity check; local processes can still call the endpoint.
+Do not enable it behind a public listener or reverse proxy. Runtime response
+details and status semantics are proposed for team review; the shared
+`docs/api-contracts.md` has not been modified.
 
 ## Code sharing API
 

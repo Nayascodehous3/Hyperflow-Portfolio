@@ -53,6 +53,34 @@ export interface StaticAnalysisResponse {
   issues: DebuggingIssue[];
 }
 
+export type ApprovedRuntimeAnalysisFile =
+  | "demo_fixtures/sample_debug_clean.py"
+  | "demo_fixtures/sample_debug_error.py"
+  | "demo_fixtures/qda/01_perfect_qda.py"
+  | "demo_fixtures/qda/02_almost_perfect_qda.py"
+  | "demo_fixtures/qda/03_really_good_qda.py"
+  | "demo_fixtures/qda/04_good_qda.py"
+  | "demo_fixtures/qda/05_okay_qda.py"
+  | "demo_fixtures/qda/06_bad_qda.py"
+  | "demo_fixtures/qda/07_horrible_qda.py"
+  | "demo_fixtures/sgd/01_good_sgd.py"
+  | "demo_fixtures/sgd/02_perfect_sgd.py"
+  | "demo_fixtures/sgd/03_bad_sgd.py"
+  | "demo_fixtures/sgd/04_okay_sgd.py";
+
+export interface RuntimeAnalysisRequest {
+  file: ApprovedRuntimeAnalysisFile;
+}
+
+export type RuntimeAnalysisOutcome = "completed" | "runtime_error";
+
+export interface RuntimeAnalysisResponse {
+  file: ApprovedRuntimeAnalysisFile;
+  outcome: RuntimeAnalysisOutcome;
+  issue: DebuggingIssue | null;
+  issue_created: boolean;
+}
+
 export interface IssueListParams {
   status?: IssueStatus;
   diagnostic_type?: DiagnosticType;
@@ -296,6 +324,55 @@ export function isStaticAnalysisResponse(
     value.diagnostics_found ===
       value.new_issue_count + value.existing_issue_count &&
     value.diagnostics_found === value.issues.length
+  );
+}
+
+const APPROVED_RUNTIME_ANALYSIS_FILES: ReadonlySet<string> = new Set([
+  "demo_fixtures/sample_debug_clean.py",
+  "demo_fixtures/sample_debug_error.py",
+  "demo_fixtures/qda/01_perfect_qda.py",
+  "demo_fixtures/qda/02_almost_perfect_qda.py",
+  "demo_fixtures/qda/03_really_good_qda.py",
+  "demo_fixtures/qda/04_good_qda.py",
+  "demo_fixtures/qda/05_okay_qda.py",
+  "demo_fixtures/qda/06_bad_qda.py",
+  "demo_fixtures/qda/07_horrible_qda.py",
+  "demo_fixtures/sgd/01_good_sgd.py",
+  "demo_fixtures/sgd/02_perfect_sgd.py",
+  "demo_fixtures/sgd/03_bad_sgd.py",
+  "demo_fixtures/sgd/04_okay_sgd.py",
+]);
+
+export function isRuntimeAnalysisResponse(
+  value: unknown,
+): value is RuntimeAnalysisResponse {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 4 ||
+    typeof value.file !== "string" ||
+    !APPROVED_RUNTIME_ANALYSIS_FILES.has(value.file) ||
+    (value.outcome !== "completed" && value.outcome !== "runtime_error") ||
+    typeof value.issue_created !== "boolean"
+  ) {
+    return false;
+  }
+
+  if (value.outcome === "completed") {
+    return value.issue === null && !value.issue_created;
+  }
+
+  return (
+    isRecord(value.issue) &&
+    Object.keys(value.issue).length === 18 &&
+    isDebuggingIssue(value.issue) &&
+    value.issue.diagnostic_type === "runtime_error" &&
+    value.issue.file === value.file &&
+    typeof value.issue.diagnostic_code === "string" &&
+    value.issue.diagnostic_code.length > 0 &&
+    (value.issue.line === null ||
+      (Number.isSafeInteger(value.issue.line) && value.issue.line >= 1)) &&
+    typeof value.issue.traceback === "string" &&
+    value.issue.traceback.length > 0
   );
 }
 

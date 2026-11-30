@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import json
 import logging
 import os
@@ -37,6 +38,12 @@ from .ai_explanation import (
 )
 from .code_snippet_store import CodeSnippetStore
 from .issue_store import IssueStore
+from .runtime_analyzer import (
+    APPROVED_DEMONSTRATION_SCRIPTS,
+)
+from .runtime_analyzer import (
+    execute_file as execute_runtime_file,
+)
 from .schemas import (
     APPROVED_STATIC_ANALYSIS_FILES,
     CodeSnippetCreateRequest,
@@ -52,6 +59,8 @@ from .schemas import (
     IssueStatus,
     IssueSummaryResponse,
     IssueUpdateRequest,
+    RuntimeAnalysisRequest,
+    RuntimeAnalysisResponse,
     StaticAnalysisRequest,
     StaticAnalysisResponse,
 )
@@ -266,6 +275,174 @@ def _resolve_approved_static_fixture(file: str) -> tuple[Path, Path]:
             detail="The approved demonstration file is unavailable.",
         )
     return workspace, resolved_file
+
+
+def _runtime_analysis_enabled() -> bool:
+    return (
+        os.getenv("HYPERFLOW_ENABLE_LOCAL_RUNTIME_ANALYSIS", "")
+        .strip()
+        .lower()
+        == "true"
+    )
+
+
+def _is_loopback_request(request: Request) -> bool:
+    if request.client is None:
+        return False
+    host = request.client.host.split("%", 1)[0]
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return address.is_loopback
+
+
+def _resolve_approved_runtime_script(file: str) -> tuple[Path, Path]:
+    if file not in APPROVED_DEMONSTRATION_SCRIPTS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The requested script is not approved for runtime analysis.",
+        )
+
+    configured_root = os.getenv("HYPERFLOW_WORKSPACE_ROOT")
+    workspace = (
+        Path(configured_root).expanduser().resolve()
+        if configured_root
+        else Path(__file__).resolve().parents[3]
+    )
+    try:
+        resolved_file = (workspace / file).resolve(strict=True)
+        resolved_relative = resolved_file.relative_to(workspace).as_posix()
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The approved demonstration script is unavailable.",
+        ) from None
+
+    if (
+        resolved_relative != file
+        or not resolved_file.is_file()
+        or resolved_file.suffix.lower() != ".py"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The approved demonstration script is unavailable.",
+        )
+    return workspace, resolved_file
+
+
+_RUNTIME_SECRET_ASSIGNMENT_PATTERN = re.compile(
+    r"""(?ix)(\b[A-Z0-9_-]*(?:api[_-]?key|access[_-]?key|authorization|
+        password|passwd|secret|token|private[_-]?key|database[_-]?url|
+        db[_-]?url|dsn|connection[_-]?string)[A-Z0-9_-]*\b\s*[:=]\s*)
+        (?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,'"]+)"""
+)
+_URL_CREDENTIALS_PATTERN = re.compile(
+    r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]*@"
+)
+
+
+def _sanitize_runtime_text(value: str, *, max_length: int) -> str:
+    sanitized = _sanitize_diagnostic_text(value) or ""
+    sanitized = _RUNTIME_SECRET_ASSIGNMENT_PATTERN.sub(
+        r"\1<redacted>",
+        sanitized,
+    )
+    sanitized = _URL_CREDENTIALS_PATTERN.sub(
+        r"\1<redacted>@",
+        sanitized,
+    )
+    return sanitized[:max_length]
+
+
+def _prepare_runtime_diagnostic(
+    result: dict,
+    approved_file: str,
+) -> dict | None:
+    if (
+        result.get("file") != approved_file
+        or type(result.get("total_issues")) is not int
+        or not isinstance(result.get("issues"), list)
+    ):
+        raise ValueError("Runtime analyzer returned an invalid result.")
+
+    category = result.get("category")
+    issues = result["issues"]
+    if category == "execution_completed":
+        if result["total_issues"] != 0 or issues:
+            raise ValueError("Runtime analyzer returned inconsistent results.")
+        return None
+
+    if (
+        category != "runtime_error"
+        or result["total_issues"] != 1
+        or len(issues) != 1
+    ):
+        raise ValueError("Runtime analyzer returned an invalid runtime error.")
+
+    analyzer_issue = issues[0]
+    if not isinstance(analyzer_issue, dict):
+        raise TypeError("Runtime analyzer returned an invalid diagnostic.")
+    code = analyzer_issue.get("code")
+    message = analyzer_issue.get("message")
+    file = analyzer_issue.get("file")
+    line = analyzer_issue.get("line")
+    traceback = result.get("traceback")
+    if (
+        not isinstance(code, str)
+        or len(code) > 100
+        or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*", code)
+        is None
+        or not isinstance(message, str)
+        or not message.strip()
+        or file != approved_file
+        or (line is not None and (type(line) is not int or line < 1))
+        or not isinstance(traceback, str)
+        or not traceback.strip()
+    ):
+        raise ValueError("Runtime analyzer returned an invalid diagnostic.")
+
+    return {
+        "type": "runtime_error",
+        "code": code,
+        "message": _sanitize_runtime_text(message, max_length=10_000),
+        "file": approved_file,
+        "line": line,
+        "column": None,
+        "end_line": None,
+        "end_column": None,
+        "traceback": _sanitize_runtime_text(traceback, max_length=20_000),
+        "status": "open",
+    }
+
+
+def _raise_runtime_analysis_failure(result: dict) -> None:
+    category = result.get("category")
+    if not isinstance(category, str):
+        category = "unknown"
+    if category in {"missing_file", "outside_workspace", "path_error"}:
+        status_code = status.HTTP_404_NOT_FOUND
+        detail = "The approved demonstration script is unavailable."
+    elif category in {"untrusted_script", "unsupported_file_type"}:
+        status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+        detail = "The requested script is not approved for runtime analysis."
+    elif category == "file_too_large":
+        status_code = status.HTTP_413_CONTENT_TOO_LARGE
+        detail = "The approved demonstration script exceeds the execution limit."
+    elif category == "execution_timeout":
+        status_code = status.HTTP_504_GATEWAY_TIMEOUT
+        detail = "Runtime analysis timed out."
+    elif category == "python_interpreter_error":
+        status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        detail = "The Python runtime is unavailable."
+    else:
+        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        detail = "Runtime analysis could not be completed."
+
+    logger.error("Runtime analysis failed (%s).", category)
+    raise HTTPException(status_code=status_code, detail=detail)
 
 
 def _prepare_static_diagnostics(
@@ -597,6 +774,114 @@ async def analyze_static_file(
                 "issue.created",
                 issue_response.model_dump(mode="json"),
                 issue_list_data=_minimal_issue_event_data(issue_response),
+            )
+    return response
+
+
+@static_analysis_router.post(
+    "/analyze/runtime",
+    response_model=RuntimeAnalysisResponse,
+)
+async def analyze_runtime_file(
+    request: Request,
+    analysis_request: RuntimeAnalysisRequest,
+    background_tasks: BackgroundTasks,
+):
+    if not _is_loopback_request(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Runtime analysis is available only to local clients.",
+        )
+    if not _runtime_analysis_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Local runtime analysis is disabled.",
+        )
+
+    workspace, resolved_file = _resolve_approved_runtime_script(
+        analysis_request.file,
+    )
+    try:
+        analysis_result = await run_in_threadpool(
+            execute_runtime_file,
+            resolved_file,
+            workspace_root=workspace,
+        )
+    except Exception as error:  # noqa: BLE001
+        logger.error(
+            "Runtime analysis execution failed (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Runtime analysis could not be completed.",
+        ) from None
+
+    if not isinstance(analysis_result, dict):
+        logger.error("Runtime analysis returned an invalid result.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Runtime analysis could not be completed.",
+        )
+    if analysis_result.get("success") is not True:
+        _raise_runtime_analysis_failure(analysis_result)
+
+    try:
+        diagnostic = _prepare_runtime_diagnostic(
+            analysis_result,
+            analysis_request.file,
+        )
+    except (TypeError, ValueError):
+        logger.error("Runtime analysis returned invalid diagnostics.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Runtime analysis could not be completed.",
+        ) from None
+
+    issue = None
+    created = False
+    if diagnostic is not None:
+        try:
+            store = get_issue_store(request)
+            issue, created = await run_in_threadpool(
+                store.create_from_diagnostic_with_status,
+                diagnostic,
+            )
+            issue_response = _issue_response(issue)
+        except Exception as error:  # noqa: BLE001
+            logger.error(
+                "Runtime issue persistence failed (%s).",
+                type(error).__name__,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Runtime issue could not be stored.",
+            ) from None
+    else:
+        issue_response = None
+
+    response = RuntimeAnalysisResponse(
+        file=analysis_request.file,
+        outcome="runtime_error" if diagnostic is not None else "completed",
+        issue=issue_response,
+        issue_created=created,
+    )
+    if created and issue is not None and issue_response is not None:
+        try:
+            manager = get_websocket_manager(request)
+            _schedule_event(
+                background_tasks,
+                manager,
+                issue.id,
+                "issue.created",
+                issue_response.model_dump(mode="json"),
+                issue_list_data=_minimal_issue_event_data(issue_response),
+            )
+        except Exception as error:  # noqa: BLE001
+            logger.error(
+                "Runtime issue committed but WebSocket notification "
+                "could not be scheduled (%s).",
+                type(error).__name__,
             )
     return response
 

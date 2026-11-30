@@ -13,6 +13,7 @@ runtime guards. `api.ts` exports `createDebuggingApi()` and these operations:
 - `listIssues()` — `GET /api/issues`
 - `createIssue()` — `POST /api/issues`
 - `analyzeStatic()` — `POST /api/debugging/analyze/static`
+- `analyzeRuntime()` — `POST /api/debugging/analyze/runtime`
 - `getIssue()` — `GET /api/issues/{issue_id}`
 - `updateIssue()` — `PATCH /api/issues/{issue_id}`
 - `listSnippets()` and `createSnippet()`
@@ -63,7 +64,10 @@ only HTTP(S) base URLs without embedded credentials, query strings, or hashes.
 It uses the browser Fetch API, encodes path parameters, sends no credentials or
 API keys, and does not retry writes. Requests accept an `AbortSignal` and have
 a 15-second default timeout (45 seconds for `analyzeStatic()`); configured
-timeouts are bounded at 120 seconds.
+timeouts are bounded at 120 seconds. `analyzeRuntime()` uses a 60-second
+default timeout, exceeding the backend analyzer's 30-second default execution
+limit. If the backend execution timeout is configured higher, pass a larger
+per-request timeout within the existing 120-second maximum.
 HTTP responses and important response fields are checked at runtime. Failed
 requests reject with typed HTTP, timeout, cancellation, transport, or protocol
 errors.
@@ -102,9 +106,27 @@ rules.
 
 The static analysis method invokes only the backend's Ruff analyzer against
 the two approved demonstration fixtures. Ruff does not execute the analyzed
-Python file, and suggested fixes are never applied. Runtime analysis remains
-unavailable through this client; do not execute arbitrary workspace or
-submitted Python from a browser.
+Python file, and suggested fixes are never applied.
+
+`analyzeRuntime({ file })` accepts only the 13 demonstration filenames in the
+backend runtime analyzer's existing allowlist. It sends only the filename;
+there is no API for submitting source code or command-line arguments. A
+completed execution returns `outcome: "completed"` and no issue. A captured
+exception returns `outcome: "runtime_error"` with the sanitized persisted
+issue, plus `issue_created` to distinguish a new issue from a duplicate.
+Standard output is not returned. Infrastructure failures reject with the
+existing typed HTTP, timeout, cancellation, transport, or protocol errors.
+Requests are not retried; caller cancellation and explicit per-request timeout
+overrides are supported.
+
+Runtime analysis is disabled by default. It requires the backend setting
+`HYPERFLOW_ENABLE_LOCAL_RUNTIME_ANALYSIS=true` and a loopback client. The
+backend must also bind Uvicorn to `127.0.0.1`; do not expose this endpoint
+publicly. This local-demo control is not authentication, and Python isolated
+mode is not a security sandbox. After a new runtime issue, a future UI should
+refresh `listIssues()` and `getIssueSummary()`; duplicate errors do not create
+another issue or WebSocket event, while a clean execution does not change
+dashboard counts.
 
 ## WebSocket client
 
