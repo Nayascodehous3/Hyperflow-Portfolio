@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import re
 import threading
@@ -18,6 +19,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 
+from .ai_explanation import (
+    AIExplanationError,
+    AIExplanationInputTooLarge,
+    AIExplanationInvalidResponse,
+    AIExplanationRateLimited,
+    AIExplanationTimeout,
+    AIExplanationUnavailable,
+    AIServiceProtocol,
+    create_issue_explanation,
+    get_ai_service,
+)
 from .code_snippet_store import CodeSnippetStore
 from .issue_store import IssueStore
 from .schemas import (
@@ -28,6 +40,7 @@ from .schemas import (
     CommentListResponse,
     CommentResponse,
     IssueCreateRequest,
+    IssueExplanationResponse,
     IssueListResponse,
     IssueResponse,
     IssueStatus,
@@ -74,6 +87,7 @@ MAX_SNIPPET_LIST_LIMIT = 100
 MAX_SNIPPET_OFFSET = 1_000_000
 MAX_COMMENT_LIST_LIMIT = 100
 MAX_COMMENT_OFFSET = 1_000_000
+AI_EXPLANATION_TIMEOUT_SECONDS = 15
 
 
 def get_issue_store(request: Request) -> IssueStore:
@@ -88,6 +102,45 @@ def get_code_snippet_store(request: Request) -> CodeSnippetStore:
     if override is not None:
         return override
     return CodeSnippetStore()
+
+
+def _sanitize_diagnostic_text(
+    value: str | None,
+    *,
+    redact_paths: bool = True,
+) -> str | None:
+    if value is None:
+        return None
+    private_key_pattern = re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?"
+        r"-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        re.IGNORECASE | re.DOTALL,
+    )
+    sanitized = private_key_pattern.sub("<redacted-private-key>", value)
+    sanitized = re.sub(
+        r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+",
+        r"\1<redacted>",
+        sanitized,
+    )
+    known_credential_pattern = re.compile(
+        r"(?i)\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|"
+        r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+        r"AKIA[0-9A-Z]{16})\b"
+    )
+    sanitized = known_credential_pattern.sub("<redacted>", sanitized)
+    secret_pattern = re.compile(
+        r"""(?ix)(\b[A-Z0-9_-]*(?:api[_-]?key|authorization|password|passwd|
+            secret|token|private[_-]?key)[A-Z0-9_-]*\b["']?\s*[:=]\s*["']?)
+            ([^\s,'"]+)"""
+    )
+    sanitized = secret_pattern.sub(r"\1<redacted>", sanitized)
+    if redact_paths:
+        absolute_path_pattern = re.compile(
+            r"(?<![\w])(?:[A-Za-z]:[\\/][^\s:'\"),]+|"
+            r"/(?:[^\s:'\"),]+))"
+        )
+        sanitized = absolute_path_pattern.sub("<sensitive-path>", sanitized)
+    return sanitized
 
 
 def _manager_for_app(app) -> WebSocketConnectionManager:
@@ -153,33 +206,6 @@ def _minimal_issue_event_data(issue: IssueResponse) -> dict:
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
     }
-
-
-def _sanitize_diagnostic_text(
-    value: str | None,
-    *,
-    redact_paths: bool = True,
-) -> str | None:
-    if value is None:
-        return None
-    sanitized = value
-    sanitized = re.sub(
-        r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+",
-        r"\1<redacted>",
-        sanitized,
-    )
-    secret_pattern = re.compile(
-        r"(?i)\b(api[_-]?key|authorization|password|passwd|secret|token)"
-        r"(\s*[:=]\s*)([^\s,'\"]+)"
-    )
-    sanitized = secret_pattern.sub(r"\1\2<redacted>", sanitized)
-    if redact_paths:
-        absolute_path_pattern = re.compile(
-            r"(?<![\w])(?:[A-Za-z]:[\\/][^\s:'\"),]+|"
-            r"/(?:[^\s:'\"),]+))"
-        )
-        sanitized = absolute_path_pattern.sub("<sensitive-path>", sanitized)
-    return sanitized
 
 
 def _issue_response(issue) -> IssueResponse:
@@ -325,6 +351,89 @@ def get_issue(
             detail="Issue not found.",
         )
     return _issue_response(issue)
+
+
+@router.post(
+    "/{issue_id}/explain",
+    response_model=IssueExplanationResponse,
+)
+async def explain_issue(
+    issue_id: str,
+    store: Annotated[IssueStore, Depends(get_issue_store)],
+    service: Annotated[AIServiceProtocol | None, Depends(get_ai_service)],
+):
+    try:
+        issue = await run_in_threadpool(store.get_issue, issue_id)
+    except Exception as error:  # noqa: BLE001
+        logger.error(
+            "Issue lookup for explanation failed (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The issue could not be retrieved.",
+        ) from None
+
+    if issue is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Issue not found.",
+        )
+
+    try:
+        return await asyncio.wait_for(
+            run_in_threadpool(
+                create_issue_explanation,
+                issue,
+                service,
+                _sanitize_diagnostic_text,
+            ),
+            timeout=AI_EXPLANATION_TIMEOUT_SECONDS,
+        )
+    except AIExplanationInputTooLarge:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Saved diagnostics exceed the explanation input limit.",
+        ) from None
+    except AIExplanationUnavailable:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Mock AI explanations are unavailable.",
+        ) from None
+    except AIExplanationRateLimited:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The explanation service is temporarily rate-limited.",
+        ) from None
+    except (AIExplanationTimeout, TimeoutError):
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The explanation request timed out.",
+        ) from None
+    except AIExplanationInvalidResponse:
+        logger.error("AI explanation service returned an invalid response.")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The explanation service returned an invalid response.",
+        ) from None
+    except AIExplanationError as error:
+        logger.error(
+            "AI explanation service failed (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The explanation could not be generated.",
+        ) from None
+    except Exception as error:  # noqa: BLE001
+        logger.error(
+            "Unexpected issue explanation failure (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="The explanation could not be generated.",
+        ) from None
 
 
 @router.patch("/{issue_id}", response_model=IssueResponse)

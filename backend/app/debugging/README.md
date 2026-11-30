@@ -211,3 +211,53 @@ subscribe to any known issue and receive its diagnostic details. The current
 author fields are unverified, and this feature is not suitable for public
 deployment until authentication and issue-level access control are added.
 Keep the demonstration bound to localhost.
+
+## AI issue explanations
+
+`POST /api/issues/{issue_id}/explain` requests an on-demand explanation for an
+issue already stored in SQLite. It takes no request body. The endpoint returns
+the shared AI service's explanation fields in this shape:
+
+```json
+{
+  "issue_id": "<saved issue UUID>",
+  "explanation": "<plain-language explanation>",
+  "root_cause": "<root cause>",
+  "suggested_fix": "<suggested code or corrective action>",
+  "prevention_tips": [],
+  "provider": "mock",
+  "generated_at": "2026-11-29T18:40:06Z"
+}
+```
+
+Only the existing `AIService.explain_error()` and
+`ErrorExplainRequest` are used. Until Member 2 approves live integration, this
+endpoint refuses to run when that shared service is configured for a real
+provider. Successful responses therefore identify the provider as `mock`.
+The shared service's current mock response is a canned ML example, so it may
+not describe the saved issue; do not treat mock output as a diagnosis.
+
+The endpoint sends only sanitized saved issue metadata: title, diagnostic
+type/code, description, workspace-relative file, line, and traceback. It does
+not send source files, shared snippets, environment variables, or API keys.
+Message and traceback fields are limited to 4,000 characters each, file paths
+to 512 characters, and the complete diagnostic context to 8,000 characters.
+Recognizable credentials and absolute paths are redacted before the service
+call. Diagnostic text is serialized as untrusted data and is not an
+instruction. No suggested code is executed, no source file is modified, and
+explanations are not stored, change issue status, or publish WebSocket events.
+
+Responses use `404` for an unknown issue, `413` when saved diagnostics exceed
+the input limits, `503` when mock explanations are unavailable, `504` for a
+timeout, and `502` for a failed or malformed service response. Error responses
+are generic and do not include raw exception text.
+
+There is no authentication or issue-level authorization. Anyone who can reach
+the backend and knows an issue ID can request an explanation and receive
+diagnostic-derived information. Do not expose this endpoint publicly until
+authentication, authorization, and request-rate controls are implemented.
+Live provider calls are currently blocked by this endpoint, so it does not
+incur external AI API charges. Other existing AI endpoints have separate
+behavior and may use configured providers. Before enabling live explanations,
+the team must also add provider-side prompt protections for untrusted
+diagnostics and coordinate approval with Member 2.

@@ -1,5 +1,6 @@
 import re
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -99,6 +100,16 @@ class IssueResponse(BaseModel):
 
 class IssueListResponse(BaseModel):
     issues: list[IssueResponse]
+
+
+class IssueExplanationResponse(BaseModel):
+    issue_id: str
+    explanation: str = Field(max_length=5_000)
+    root_cause: str = Field(max_length=5_000)
+    suggested_fix: str = Field(max_length=5_000)
+    prevention_tips: list[str] = Field(default_factory=list, max_length=20)
+    provider: Literal["mock"]
+    generated_at: str
 
 
 _PRIVATE_KEY_PATTERN = re.compile(
