@@ -7,6 +7,7 @@ import {
   isDebuggingIssue,
   isIssueListResponse,
   isIssueSummary,
+  isStaticAnalysisResponse,
   isTeamComment,
   type AIExplanation,
   type ApiErrorResponse,
@@ -22,12 +23,15 @@ import {
   type IssueSummary,
   type IssueStatusUpdateRequest,
   type RelatedListPagination,
+  type StaticAnalysisRequest,
+  type StaticAnalysisResponse,
   type TeamComment,
 } from "./types";
 
 export const DEFAULT_BACKEND_BASE_URL = "http://127.0.0.1:8000";
 export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 export const MAX_REQUEST_TIMEOUT_MS = 120_000;
+export const DEFAULT_STATIC_ANALYSIS_TIMEOUT_MS = 45_000;
 const MAX_ISSUE_LIST_LIMIT = 100;
 const MAX_RELATED_LIST_LIMIT = 100;
 const MAX_RELATED_LIST_OFFSET = 1_000_000;
@@ -50,6 +54,10 @@ export interface DebuggingApi {
     options?: RequestOptions,
   ): Promise<IssueListResponse>;
   getIssueSummary(options?: RequestOptions): Promise<IssueSummary>;
+  analyzeStatic(
+    request: StaticAnalysisRequest,
+    options?: RequestOptions,
+  ): Promise<StaticAnalysisResponse>;
   createIssue(
     request: IssueCreateRequest,
     options?: RequestOptions,
@@ -251,6 +259,8 @@ export function createDebuggingApi(
   const baseUrl = resolveBackendBaseUrl(options.baseUrl, options.port);
   const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   validateTimeout(timeoutMs);
+  const staticAnalysisTimeoutMs =
+    options.timeoutMs ?? DEFAULT_STATIC_ANALYSIS_TIMEOUT_MS;
   const fetcher = options.fetcher ?? globalThis.fetch;
   if (typeof fetcher !== "function") {
     throw new Error("The browser Fetch API is not available.");
@@ -383,6 +393,18 @@ export function createDebuggingApi(
         isIssueSummary,
         200,
         requestOptions,
+      ),
+    analyzeStatic: (request, requestOptions) =>
+      requestJson(
+        "/api/debugging/analyze/static",
+        "POST",
+        request,
+        isStaticAnalysisResponse,
+        200,
+        {
+          ...requestOptions,
+          timeoutMs: requestOptions?.timeoutMs ?? staticAnalysisTimeoutMs,
+        },
       ),
     createIssue: (request, requestOptions) =>
       requestJson(

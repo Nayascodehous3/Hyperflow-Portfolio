@@ -147,6 +147,54 @@ class IssueSummaryResponse(BaseModel):
         return self
 
 
+APPROVED_STATIC_ANALYSIS_FILES = frozenset(
+    {
+        "demo_fixtures/sample_debug_clean.py",
+        "demo_fixtures/sample_debug_error.py",
+    }
+)
+
+
+class StaticAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str = Field(min_length=1, max_length=128)
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_STATIC_ANALYSIS_FILES:
+            raise ValueError("file is not an approved demonstration file")
+        return value
+
+
+class StaticAnalysisResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str
+    diagnostics_found: int = Field(ge=0, strict=True)
+    new_issue_count: int = Field(ge=0, strict=True)
+    existing_issue_count: int = Field(ge=0, strict=True)
+    issues: list[IssueResponse]
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_STATIC_ANALYSIS_FILES:
+            raise ValueError("file is not an approved demonstration file")
+        return value
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> "StaticAnalysisResponse":
+        if (
+            self.diagnostics_found
+            != self.new_issue_count + self.existing_issue_count
+            or self.diagnostics_found != len(self.issues)
+        ):
+            raise ValueError("analysis counts must match persisted issues")
+        return self
+
+
 class IssueExplanationResponse(BaseModel):
     issue_id: str
     explanation: str = Field(max_length=5_000)

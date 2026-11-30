@@ -1,5 +1,8 @@
 from app.ai.router import router as ai_router
-from app.debugging.routes import router as debugging_router
+from app.debugging.routes import (
+    router as debugging_router,
+    static_analysis_router,
+)
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,6 +17,7 @@ app.add_middleware(
 
 app.include_router(ai_router)
 app.include_router(debugging_router)
+app.include_router(static_analysis_router)
 
 @app.get("/")
 def health_check():

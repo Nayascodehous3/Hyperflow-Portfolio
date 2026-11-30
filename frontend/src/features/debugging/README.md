@@ -12,6 +12,7 @@ runtime guards. `api.ts` exports `createDebuggingApi()` and these operations:
 
 - `listIssues()` — `GET /api/issues`
 - `createIssue()` — `POST /api/issues`
+- `analyzeStatic()` — `POST /api/debugging/analyze/static`
 - `getIssue()` — `GET /api/issues/{issue_id}`
 - `updateIssue()` — `PATCH /api/issues/{issue_id}`
 - `listSnippets()` and `createSnippet()`
@@ -61,7 +62,8 @@ The default backend URL is `http://127.0.0.1:8000`. Configure another host with
 only HTTP(S) base URLs without embedded credentials, query strings, or hashes.
 It uses the browser Fetch API, encodes path parameters, sends no credentials or
 API keys, and does not retry writes. Requests accept an `AbortSignal` and have
-a 15-second default timeout; configured timeouts are bounded at 120 seconds.
+a 15-second default timeout (45 seconds for `analyzeStatic()`); configured
+timeouts are bounded at 120 seconds.
 HTTP responses and important response fields are checked at runtime. Failed
 requests reject with typed HTTP, timeout, cancellation, transport, or protocol
 errors.
@@ -74,6 +76,19 @@ as a dashboard-wide count. `getIssueSummary()` retrieves database-wide counts
 and a `resolution_rate` fraction from 0 to 1. Its proposed semantics count
 both `resolved` and `closed` issues as resolved, pending team approval.
 
+`analyzeStatic({ file })` accepts only
+`demo_fixtures/sample_debug_clean.py` or
+`demo_fixtures/sample_debug_error.py`. It validates the exact response shape
+and count consistency at runtime, uses a 45-second default timeout, and does
+not retry. A caller-provided request timeout or explicitly configured client
+timeout is honored within the existing 120-second maximum. Cancellation and
+HTTP/protocol errors use the same safe error classes as other requests.
+
+After a successful analysis, a future UI should refresh both `listIssues()`
+and `getIssueSummary()`. It can also refetch on the issue-list WebSocket's
+`issue.created` event; do not infer dashboard totals from an event payload.
+Repeated analyses may return existing issues without changing their status.
+
 The backend validates issue titles (1–200 characters), descriptions
 (1–10,000), diagnostic type/code (at most 100 each), relative filenames (at
 most 1,024), suggested fixes (at most 20,000), documentation URLs (at most
@@ -85,12 +100,11 @@ sensitive-content, and relative-path validation; clients must display its
 safe validation errors rather than assuming TypeScript types enforce these
 rules.
 
-The existing issue endpoints do not invoke the static or runtime analyzers.
-Those are currently Python module/CLI operations, and this browser client
-deliberately has no analyzer-execution method. Do not execute arbitrary
-workspace or submitted Python from a browser. Analyzer access needs an
-approved backend API with workspace/path constraints; runtime execution must
-remain restricted to approved scripts or a separately reviewed sandbox.
+The static analysis method invokes only the backend's Ruff analyzer against
+the two approved demonstration fixtures. Ruff does not execute the analyzed
+Python file, and suggested fixes are never applied. Runtime analysis remains
+unavailable through this client; do not execute arbitrary workspace or
+submitted Python from a browser.
 
 ## WebSocket client
 

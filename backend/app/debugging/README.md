@@ -36,6 +36,68 @@ proposed contract decision pending team approval. The endpoint aggregates
 all issue rows in one SQLite query; it does not derive totals from paginated
 issue lists.
 
+## Static analysis API (local demonstration only)
+
+The proposed `POST /api/debugging/analyze/static` endpoint runs the existing
+Ruff analyzer against exactly one of these approved repository-relative files:
+
+- `demo_fixtures/sample_debug_clean.py`
+- `demo_fixtures/sample_debug_error.py`
+
+Request:
+
+```json
+{"file": "demo_fixtures/sample_debug_error.py"}
+```
+
+The request rejects extra fields, absolute paths, traversal, and every file
+not in this allowlist. The analyzer continues to enforce workspace containment,
+file type, file-size, and timeout restrictions. Resolved paths must still map
+to the requested approved fixture; symlinks to another workspace file or
+outside the workspace are rejected. Ruff parses the file without executing it.
+Suggested fixes are stored as diagnostic text and are never applied.
+
+A completed analysis returns `200 OK`, including when the file is clean:
+
+```json
+{
+  "file": "demo_fixtures/sample_debug_clean.py",
+  "diagnostics_found": 0,
+  "new_issue_count": 0,
+  "existing_issue_count": 0,
+  "issues": []
+}
+```
+
+The `issues` array contains sanitized persisted issue responses, one per
+diagnostic. `diagnostics_found` equals both the sum of the new and existing
+counts and the number of returned issues. Repeated diagnostics use the
+existing fingerprint, preserve the current issue status, and do not emit
+duplicate `issue.created` events. A clean file creates no issues. A successful
+analysis persists its full issue batch in one SQLite transaction; analysis or
+database failures do not leave partial batches. Diagnostics missing from a
+later run do not automatically resolve or remove existing issues.
+
+Expected generic errors are `422` for invalid or unapproved requests, `404`
+when an approved fixture is unavailable, `413` when the file is too large,
+`503` when Ruff is unavailable, `504` on analysis timeout, and `500` for
+internal analysis or persistence failures. Raw subprocess output and local
+filesystem paths are not returned.
+
+Newly committed issues publish the existing `issue.created` WebSocket event
+after the database transaction commits. Duplicate findings and clean analyses
+do not publish events. The issue-list channel continues to receive only its
+minimal event data. The dashboard should refetch `GET /api/issues/summary`
+after a successful analysis or an `issue.created` event.
+
+This feature is for local demonstration only. The API has no authentication or
+authorization; any client that can reach the backend can trigger analysis of
+the two approved files and create issues. Bind the backend to loopback and do
+not expose it publicly. This response contract is proposed and remains subject
+to team approval; `docs/api-contracts.md` has not been changed. The separate
+`/api/debugging` router is not mounted by the default FastAPI application
+until the proposed `backend/app/main.py` registration is approved.
+
 ## Code sharing API
 
 Code snippets are stored as plain text and are never executed.

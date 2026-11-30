@@ -17,6 +17,7 @@ from backend.app.debugging.routes import (
     get_code_snippet_store,
     get_issue_store,
     router,
+    static_analysis_router,
 )
 from backend.app.debugging.websocket_manager import WebSocketConnectionManager
 
@@ -48,6 +49,7 @@ class DebuggingWebSocketTests(unittest.TestCase):
         )
         self.app = FastAPI()
         self.app.include_router(router)
+        self.app.include_router(static_analysis_router)
         self.app.state.issue_store_override = self.issue_store
         self.app.state.code_snippet_store_override = self.snippet_store
         self.app.state.websocket_manager = self.manager
@@ -344,6 +346,191 @@ class DebuggingWebSocketTests(unittest.TestCase):
         self.assertEqual(len(self.issue_store.list_issues()), 1)
         self.assertEqual(len(events), 1)
         self.assertEqual(events[0][1]["type"], "issue.created")
+
+    def test_static_analysis_notifies_only_newly_persisted_issues(self):
+        result = {
+            "success": True,
+            "category": "coding_issues_found",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "total_issues": 1,
+            "issues": [
+                {
+                    "type": "static_analysis",
+                    "code": "F401",
+                    "message": "unused import",
+                    "file": "demo_fixtures/sample_debug_error.py",
+                    "line": 1,
+                    "column": 8,
+                    "end_line": 1,
+                    "end_column": 12,
+                    "fix": {"applicability": "safe", "edits": []},
+                    "documentation_url": (
+                        "https://docs.astral.sh/ruff/rules/unused-import/"
+                    ),
+                    "status": "open",
+                }
+            ],
+        }
+
+        with self.issue_list_socket() as websocket:
+            with patch(
+                "backend.app.debugging.routes.analyze_file",
+                return_value=result,
+            ):
+                created = self.client.post(
+                    "/api/debugging/analyze/static",
+                    json={"file": "demo_fixtures/sample_debug_error.py"},
+                )
+            self.assertEqual(created.status_code, 200)
+            create_event = self.receive_json_bounded(websocket)
+            issue_id = created.json()["issues"][0]["id"]
+            self.assertIsNotNone(self.issue_store.get_issue(issue_id))
+
+            with patch(
+                "backend.app.debugging.routes.analyze_file",
+                return_value=result,
+            ):
+                repeated = self.client.post(
+                    "/api/debugging/analyze/static",
+                    json={"file": "demo_fixtures/sample_debug_error.py"},
+                )
+            self.assertEqual(repeated.status_code, 200)
+            self.assertEqual(repeated.json()["new_issue_count"], 0)
+            self.assert_no_event(websocket)
+
+        self.assertEqual(create_event["type"], "issue.created")
+        self.assertEqual(
+            set(create_event["data"]),
+            {"id", "status", "created_at", "updated_at"},
+        )
+        self.assertEqual(create_event["data"]["id"], issue_id)
+        self.assertEqual(len(self.issue_store.list_issues()), 1)
+
+    def test_static_analysis_clean_or_failed_runs_do_not_publish_events(self):
+        clean_result = {
+            "success": True,
+            "category": "analysis_completed",
+            "file": "demo_fixtures/sample_debug_clean.py",
+            "total_issues": 0,
+            "issues": [],
+        }
+        failed_result = {
+            "success": False,
+            "category": "analysis_timeout",
+            "message": "private subprocess detail",
+            "issues": [],
+        }
+
+        with self.issue_list_socket() as websocket:
+            with patch(
+                "backend.app.debugging.routes.analyze_file",
+                return_value=clean_result,
+            ):
+                clean_response = self.client.post(
+                    "/api/debugging/analyze/static",
+                    json={"file": "demo_fixtures/sample_debug_clean.py"},
+                )
+            self.assertEqual(clean_response.status_code, 200)
+            self.assert_no_event(websocket)
+
+            with patch(
+                "backend.app.debugging.routes.analyze_file",
+                return_value=failed_result,
+            ):
+                failed_response = self.client.post(
+                    "/api/debugging/analyze/static",
+                    json={"file": "demo_fixtures/sample_debug_error.py"},
+                )
+            self.assertEqual(failed_response.status_code, 504)
+            self.assert_no_event(websocket)
+
+        self.assertEqual(self.issue_store.list_issues(), [])
+
+    def test_websocket_delivery_failure_does_not_undo_committed_analysis(self):
+        result = {
+            "success": True,
+            "category": "coding_issues_found",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "total_issues": 1,
+            "issues": [
+                {
+                    "type": "static_analysis",
+                    "code": "F401",
+                    "message": "unused import",
+                    "file": "demo_fixtures/sample_debug_error.py",
+                    "line": 1,
+                    "column": 8,
+                    "end_line": 1,
+                    "end_column": 12,
+                    "fix": None,
+                    "documentation_url": None,
+                    "status": "open",
+                }
+            ],
+        }
+        with (
+            patch(
+                "backend.app.debugging.routes.analyze_file",
+                return_value=result,
+            ),
+            patch.object(
+                self.manager,
+                "broadcast",
+                side_effect=RuntimeError("controlled websocket failure"),
+            ),
+        ):
+            response = self.client.post(
+                "/api/debugging/analyze/static",
+                json={"file": "demo_fixtures/sample_debug_error.py"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["new_issue_count"], 1)
+        self.assertEqual(len(self.issue_store.list_issues()), 1)
+
+    def test_static_analysis_database_failure_publishes_no_event(self):
+        result = {
+            "success": True,
+            "category": "coding_issues_found",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "total_issues": 1,
+            "issues": [
+                {
+                    "type": "static_analysis",
+                    "code": "F821",
+                    "message": "undefined name",
+                    "file": "demo_fixtures/sample_debug_error.py",
+                    "line": 1,
+                    "column": 1,
+                    "end_line": 1,
+                    "end_column": 2,
+                    "fix": None,
+                    "documentation_url": None,
+                    "status": "open",
+                }
+            ],
+        }
+
+        with self.issue_list_socket() as websocket:
+            with (
+                patch(
+                    "backend.app.debugging.routes.analyze_file",
+                    return_value=result,
+                ),
+                patch.object(
+                    self.issue_store,
+                    "create_from_static_analyzer_diagnostics",
+                    side_effect=RuntimeError("controlled database failure"),
+                ),
+            ):
+                response = self.client.post(
+                    "/api/debugging/analyze/static",
+                    json={"file": "demo_fixtures/sample_debug_error.py"},
+                )
+            self.assertEqual(response.status_code, 500)
+            self.assert_no_event(websocket)
+
+        self.assertEqual(self.issue_store.list_issues(), [])
 
     def test_duplicate_issue_store_result_preserves_existing_caller_behavior(self):
         diagnostic = {

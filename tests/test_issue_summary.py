@@ -9,7 +9,11 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from backend.app.debugging.issue_store import IssueStore, IssueSummary
-from backend.app.debugging.routes import get_issue_store, router
+from backend.app.debugging.routes import (
+    get_issue_store,
+    router,
+    static_analysis_router,
+)
 from backend.app.debugging.schemas import IssueSummaryResponse
 
 
@@ -22,6 +26,7 @@ class IssueSummaryTests(unittest.TestCase):
         self.store = IssueStore(self.database_path)
         self.app = FastAPI()
         self.app.include_router(router)
+        self.app.include_router(static_analysis_router)
         self.app.dependency_overrides[get_issue_store] = lambda: self.store
         self.client = TestClient(self.app)
 
@@ -187,6 +192,44 @@ class IssueSummaryTests(unittest.TestCase):
             response.json(),
             {"detail": "Issue summary could not be retrieved."},
         )
+
+    def test_static_analysis_creation_updates_dashboard_summary(self):
+        diagnostic = {
+            "type": "static_analysis",
+            "code": "F821",
+            "message": "undefined name",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "line": 1,
+            "column": 1,
+            "end_line": 1,
+            "end_column": 2,
+            "fix": None,
+            "documentation_url": None,
+            "status": "open",
+        }
+        analyzer_result = {
+            "success": True,
+            "category": "coding_issues_found",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "total_issues": 1,
+            "issues": [diagnostic],
+        }
+        before = self.client.get("/api/issues/summary")
+        with patch(
+            "backend.app.debugging.routes.analyze_file",
+            return_value=analyzer_result,
+        ):
+            analysis_response = self.client.post(
+                "/api/debugging/analyze/static",
+                json={"file": "demo_fixtures/sample_debug_error.py"},
+            )
+        after = self.client.get("/api/issues/summary")
+
+        self.assertEqual(before.json()["total_issues"], 0)
+        self.assertEqual(analysis_response.status_code, 200)
+        self.assertEqual(after.json()["total_issues"], 1)
+        self.assertEqual(after.json()["open_issues"], 1)
+        self.assertEqual(after.json()["resolution_rate"], 0.0)
 
     def test_response_schema_rejects_inconsistent_and_extra_fields(self):
         valid = {

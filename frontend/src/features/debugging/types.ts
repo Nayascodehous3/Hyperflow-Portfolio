@@ -37,6 +37,22 @@ export interface IssueSummary {
   resolution_rate: number;
 }
 
+export type ApprovedStaticAnalysisFile =
+  | "demo_fixtures/sample_debug_clean.py"
+  | "demo_fixtures/sample_debug_error.py";
+
+export interface StaticAnalysisRequest {
+  file: ApprovedStaticAnalysisFile;
+}
+
+export interface StaticAnalysisResponse {
+  file: ApprovedStaticAnalysisFile;
+  diagnostics_found: number;
+  new_issue_count: number;
+  existing_issue_count: number;
+  issues: DebuggingIssue[];
+}
+
 export interface IssueListParams {
   status?: IssueStatus;
   diagnostic_type?: DiagnosticType;
@@ -255,6 +271,31 @@ export function isIssueSummary(value: unknown): value is IssueSummary {
     value.resolution_rate >= 0 &&
     value.resolution_rate <= 1 &&
     value.resolution_rate === expectedRate
+  );
+}
+
+export function isStaticAnalysisResponse(
+  value: unknown,
+): value is StaticAnalysisResponse {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).length !== 5 ||
+    (value.file !== "demo_fixtures/sample_debug_clean.py" &&
+      value.file !== "demo_fixtures/sample_debug_error.py") ||
+    !isNonNegativeSafeInteger(value.diagnostics_found) ||
+    !isNonNegativeSafeInteger(value.new_issue_count) ||
+    !isNonNegativeSafeInteger(value.existing_issue_count) ||
+    !Array.isArray(value.issues) ||
+    !value.issues.every(isDebuggingIssue)
+  ) {
+    return false;
+  }
+
+  return (
+    Number.isSafeInteger(value.new_issue_count + value.existing_issue_count) &&
+    value.diagnostics_found ===
+      value.new_issue_count + value.existing_issue_count &&
+    value.diagnostics_found === value.issues.length
   );
 }
 

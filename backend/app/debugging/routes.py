@@ -1,8 +1,11 @@
 import asyncio
+import json
 import logging
+import os
 import re
 import sqlite3
 import threading
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import (
@@ -35,6 +38,7 @@ from .ai_explanation import (
 from .code_snippet_store import CodeSnippetStore
 from .issue_store import IssueStore
 from .schemas import (
+    APPROVED_STATIC_ANALYSIS_FILES,
     CodeSnippetCreateRequest,
     CodeSnippetListResponse,
     CodeSnippetResponse,
@@ -48,7 +52,10 @@ from .schemas import (
     IssueStatus,
     IssueSummaryResponse,
     IssueUpdateRequest,
+    StaticAnalysisRequest,
+    StaticAnalysisResponse,
 )
+from .static_analyzer import analyze_file
 from .websocket_manager import WebSocketConnectionManager
 
 logger = logging.getLogger(__name__)
@@ -81,6 +88,11 @@ class SanitizedValidationRoute(APIRoute):
 
 router = APIRouter(
     prefix="/api/issues",
+    tags=["Collaborative Debugging"],
+    route_class=SanitizedValidationRoute,
+)
+static_analysis_router = APIRouter(
+    prefix="/api/debugging",
     tags=["Collaborative Debugging"],
     route_class=SanitizedValidationRoute,
 )
@@ -226,6 +238,126 @@ def _issue_response(issue) -> IssueResponse:
     return IssueResponse.model_validate(values)
 
 
+def _resolve_approved_static_fixture(file: str) -> tuple[Path, Path]:
+    if file not in APPROVED_STATIC_ANALYSIS_FILES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="The requested file is not approved for analysis.",
+        )
+
+    configured_root = os.getenv("HYPERFLOW_WORKSPACE_ROOT")
+    workspace = (
+        Path(configured_root).expanduser().resolve()
+        if configured_root
+        else Path(__file__).resolve().parents[3]
+    )
+    try:
+        resolved_file = (workspace / file).resolve(strict=True)
+        resolved_relative = resolved_file.relative_to(workspace).as_posix()
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The approved demonstration file is unavailable.",
+        ) from None
+
+    if resolved_relative != file or not resolved_file.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The approved demonstration file is unavailable.",
+        )
+    return workspace, resolved_file
+
+
+def _prepare_static_diagnostics(
+    result: dict,
+    approved_file: str,
+) -> list[dict]:
+    if (
+        result.get("file") != approved_file
+        or not isinstance(result.get("issues"), list)
+        or type(result.get("total_issues")) is not int
+        or result["total_issues"] != len(result["issues"])
+    ):
+        raise ValueError("Analyzer result is invalid.")
+
+    diagnostics = result["issues"]
+    expected_category = "coding_issues_found" if diagnostics else "analysis_completed"
+    if result.get("category") != expected_category:
+        raise ValueError("Analyzer result is invalid.")
+
+    prepared = []
+    for diagnostic in diagnostics:
+        if (
+            not isinstance(diagnostic, dict)
+            or diagnostic.get("type") != "static_analysis"
+            or diagnostic.get("file") != approved_file
+            or diagnostic.get("status") != "open"
+        ):
+            raise ValueError("Analyzer diagnostic is invalid.")
+
+        code = diagnostic.get("code")
+        message = diagnostic.get("message")
+        if (
+            not isinstance(code, str)
+            or not code.strip()
+            or len(code) > 100
+            or not isinstance(message, str)
+            or not message.strip()
+            or len(message) > 10_000
+        ):
+            raise ValueError("Analyzer diagnostic is invalid.")
+
+        positions = {}
+        for field in ("line", "column", "end_line", "end_column"):
+            value = diagnostic.get(field)
+            if value is not None and (type(value) is not int or value < 1):
+                raise ValueError("Analyzer diagnostic is invalid.")
+            positions[field] = value
+        if positions["line"] is None:
+            raise ValueError("Analyzer diagnostic is invalid.")
+
+        fix = diagnostic.get("fix")
+        if fix is not None:
+            if not isinstance(fix, dict):
+                raise ValueError("Analyzer diagnostic is invalid.")
+            fix = json.dumps(
+                fix,
+                ensure_ascii=False,
+                sort_keys=True,
+                allow_nan=False,
+            )
+            fix = _sanitize_diagnostic_text(fix)
+            if fix is None or len(fix) > 20_000:
+                raise ValueError("Analyzer diagnostic is invalid.")
+
+        documentation_url = diagnostic.get("documentation_url")
+        if documentation_url is not None:
+            if (
+                not isinstance(documentation_url, str)
+                or len(documentation_url) > 2_048
+                or not documentation_url.startswith(("https://", "http://"))
+            ):
+                raise ValueError("Analyzer diagnostic is invalid.")
+            documentation_url = _sanitize_diagnostic_text(
+                documentation_url,
+                redact_paths=False,
+            )
+
+        prepared.append(
+            {
+                "type": "static_analysis",
+                "code": _sanitize_diagnostic_text(code),
+                "message": _sanitize_diagnostic_text(message),
+                "file": approved_file,
+                **positions,
+                "fix": fix,
+                "documentation_url": documentation_url,
+                "status": "open",
+            }
+        )
+    return prepared
+
+
 @router.post("", response_model=IssueResponse, status_code=status.HTTP_201_CREATED)
 def create_issue(
     request: IssueCreateRequest,
@@ -352,6 +484,121 @@ def get_issue_summary(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Issue summary could not be retrieved.",
         ) from None
+
+
+def _raise_static_analysis_failure(result: dict) -> None:
+    category = result.get("category")
+    if not isinstance(category, str):
+        category = "unknown"
+    if category in {"missing_file", "outside_workspace", "path_error"}:
+        status_code = status.HTTP_404_NOT_FOUND
+        detail = "The approved demonstration file is unavailable."
+    elif category == "unsupported_file_type":
+        status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
+        detail = "The requested file type is not supported."
+    elif category == "file_too_large":
+        status_code = status.HTTP_413_CONTENT_TOO_LARGE
+        detail = "The approved demonstration file exceeds the analysis limit."
+    elif category == "missing_ruff_dependency":
+        status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        detail = "Ruff is unavailable."
+    elif category == "analysis_timeout":
+        status_code = status.HTTP_504_GATEWAY_TIMEOUT
+        detail = "Static analysis timed out."
+    else:
+        status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        detail = "Static analysis could not be completed."
+
+    logger.error("Static analysis failed (%s).", category)
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
+@static_analysis_router.post(
+    "/analyze/static",
+    response_model=StaticAnalysisResponse,
+)
+async def analyze_static_file(
+    request: StaticAnalysisRequest,
+    background_tasks: BackgroundTasks,
+    store: Annotated[IssueStore, Depends(get_issue_store)],
+    manager: Annotated[
+        WebSocketConnectionManager,
+        Depends(get_websocket_manager),
+    ],
+):
+    workspace, resolved_file = _resolve_approved_static_fixture(request.file)
+    try:
+        analysis_result = await run_in_threadpool(
+            analyze_file,
+            resolved_file,
+            workspace_root=workspace,
+        )
+    except Exception as error:  # noqa: BLE001
+        logger.error(
+            "Static analysis execution failed (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Static analysis could not be completed.",
+        ) from None
+
+    if not isinstance(analysis_result, dict):
+        logger.error("Static analysis returned an invalid result.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Static analysis could not be completed.",
+        )
+    if analysis_result.get("success") is not True:
+        _raise_static_analysis_failure(analysis_result)
+
+    try:
+        diagnostics = _prepare_static_diagnostics(
+            analysis_result,
+            request.file,
+        )
+    except (TypeError, ValueError):
+        logger.error("Static analysis returned invalid diagnostics.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Static analysis could not be completed.",
+        ) from None
+
+    try:
+        persisted = await run_in_threadpool(
+            store.create_from_static_analyzer_diagnostics,
+            diagnostics,
+        )
+        issue_responses = [_issue_response(issue) for issue, _ in persisted]
+        created_count = sum(created for _, created in persisted)
+        response = StaticAnalysisResponse(
+            file=request.file,
+            diagnostics_found=len(persisted),
+            new_issue_count=created_count,
+            existing_issue_count=len(persisted) - created_count,
+            issues=issue_responses,
+        )
+    except Exception as error:  # noqa: BLE001
+        logger.error(
+            "Static analysis persistence failed (%s).",
+            type(error).__name__,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Static analysis results could not be stored.",
+        ) from None
+
+    for (issue, created), issue_response in zip(persisted, issue_responses):
+        if created:
+            _schedule_event(
+                background_tasks,
+                manager,
+                issue.id,
+                "issue.created",
+                issue_response.model_dump(mode="json"),
+                issue_list_data=_minimal_issue_event_data(issue_response),
+            )
+    return response
 
 
 @router.get("/{issue_id}", response_model=IssueResponse)
