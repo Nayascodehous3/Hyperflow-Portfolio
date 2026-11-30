@@ -18,6 +18,9 @@ from .schemas import (
     CodeSnippetCreateRequest,
     CodeSnippetListResponse,
     CodeSnippetResponse,
+    CommentCreateRequest,
+    CommentListResponse,
+    CommentResponse,
     IssueCreateRequest,
     IssueListResponse,
     IssueResponse,
@@ -59,6 +62,8 @@ router = APIRouter(
 MAX_LIST_LIMIT = 100
 MAX_SNIPPET_LIST_LIMIT = 100
 MAX_SNIPPET_OFFSET = 1_000_000
+MAX_COMMENT_LIST_LIMIT = 100
+MAX_COMMENT_OFFSET = 1_000_000
 
 
 def get_issue_store(request: Request) -> IssueStore:
@@ -305,5 +310,89 @@ def list_code_snippets(
         snippets=[
             CodeSnippetResponse.model_validate(snippet.__dict__)
             for snippet in snippets
+        ]
+    )
+
+
+@router.post(
+    "/{issue_id}/comments",
+    response_model=CommentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_comment(
+    issue_id: str,
+    request: CommentCreateRequest,
+    store: Annotated[IssueStore, Depends(get_issue_store)],
+):
+    try:
+        comment = store.add_comment(
+            issue_id,
+            request.body,
+            author=request.author,
+        )
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid comment submission.",
+        ) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="The comment could not be stored.",
+        ) from error
+
+    if comment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Issue not found.",
+        )
+    return CommentResponse.model_validate(comment.__dict__)
+
+
+@router.get(
+    "/{issue_id}/comments",
+    response_model=CommentListResponse,
+)
+def list_comments(
+    issue_id: str,
+    limit: Annotated[
+        int,
+        Query(ge=1, le=MAX_COMMENT_LIST_LIMIT),
+    ] = 50,
+    offset: Annotated[
+        int,
+        Query(ge=0, le=MAX_COMMENT_OFFSET),
+    ] = 0,
+    store: Annotated[IssueStore, Depends(get_issue_store)] = None,
+):
+    try:
+        issue = store.get_issue(issue_id)
+        if issue is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Issue not found.",
+            )
+        comments = store.list_comments(
+            issue_id,
+            limit=limit,
+            offset=offset,
+        )
+    except HTTPException:
+        raise
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid pagination parameters.",
+        ) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Comments could not be retrieved.",
+        ) from error
+
+    return CommentListResponse(
+        comments=[
+            CommentResponse.model_validate(comment.__dict__)
+            for comment in comments
         ]
     )

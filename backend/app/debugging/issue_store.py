@@ -301,8 +301,17 @@ class IssueStore:
         *,
         author: str | None = None,
     ) -> Comment | None:
-        if not body.strip():
+        if not isinstance(body, str) or not body.strip():
             raise ValueError("Comment body cannot be empty.")
+        if len(body) > 5000:
+            raise ValueError("Comment body cannot exceed 5000 characters.")
+
+        if author is not None:
+            if not isinstance(author, str) or not author.strip():
+                raise ValueError("Comment author cannot be empty.")
+            author = author.strip()
+            if len(author) > 100:
+                raise ValueError("Comment author cannot exceed 100 characters.")
 
         timestamp = utc_timestamp()
         with database_connection(self.database_path) as connection, connection:
@@ -324,7 +333,7 @@ class IssueStore:
                     comment_id,
                     issue_id,
                     author,
-                    body.strip(),
+                    body,
                     timestamp,
                     timestamp,
                 ),
@@ -335,15 +344,27 @@ class IssueStore:
             ).fetchone()
         return _comment_from_row(row)
 
-    def list_comments(self, issue_id: str) -> list[Comment]:
+    def list_comments(
+        self,
+        issue_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Comment]:
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100.")
+        if offset < 0 or offset > 1_000_000:
+            raise ValueError("offset must be between 0 and 1000000.")
+
         with database_connection(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM comments
                 WHERE issue_id = ?
-                ORDER BY created_at ASC
+                ORDER BY created_at ASC, id ASC
+                LIMIT ? OFFSET ?
                 """,
-                (issue_id,),
+                (issue_id, limit, offset),
             ).fetchall()
         return [_comment_from_row(row) for row in rows]
 

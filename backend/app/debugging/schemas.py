@@ -207,3 +207,44 @@ class CodeSnippetResponse(BaseModel):
 
 class CodeSnippetListResponse(BaseModel):
     snippets: list[CodeSnippetResponse]
+
+
+class CommentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    author: str = Field(min_length=1, max_length=100)
+    body: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("author")
+    @classmethod
+    def validate_author(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("author cannot be blank")
+        if _contains_sensitive_content(normalized):
+            raise ValueError("author contains recognizable sensitive content")
+        return normalized
+
+    @field_validator("body")
+    @classmethod
+    def validate_body(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("comment body cannot be blank")
+        if _contains_sensitive_content(value):
+            raise ValueError(
+                "comment contains recognizable credentials or sensitive absolute paths"
+            )
+        return value
+
+
+class CommentResponse(BaseModel):
+    id: str
+    issue_id: str
+    author: str | None
+    body: str
+    created_at: str
+    updated_at: str
+
+
+class CommentListResponse(BaseModel):
+    comments: list[CommentResponse]
