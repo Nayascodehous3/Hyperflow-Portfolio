@@ -54,24 +54,39 @@ class AIService:
 
     def recommend_hyperparameters(self, req: HyperparamRequest) -> HyperparamResponse:
         if self.use_mock:
+            model_name = req.model_name.split(" (", 1)[0].rsplit(".", 1)[-1]
+            if any(run.validation_scores for run in req.runs) and model_name != "GradientBoostingClassifier":
+                return HyperparamResponse(
+                    recommended_params={},
+                    reasoning="The team AI is in offline mode. No model-specific recommendation was generated.",
+                    expected_impact="No parameter changes to evaluate.",
+                )
             return HyperparamResponse(
                 recommended_params={"learning_rate": 0.05, "n_estimators": 200, "max_depth": 3},
                 reasoning="Lowering learning_rate while increasing n_estimators reduces overfitting and steadily improves ROC-AUC across your runs.",
                 expected_impact="Estimated +2% to +4% gain in ROC-AUC and validation accuracy.",
             )
 
-        history_json = json.dumps([r.model_dump() for r in req.runs], indent=2)
+        history_json = json.dumps([r.model_dump(exclude_none=True, exclude_defaults=True) for r in req.runs], indent=2)
         prompt = (
             f"You are an ML optimization assistant. Based on these {req.model_name} experiment runs:\n{history_json}\n\n"
-            f"Recommend the next hyperparameter set. Return ONLY valid JSON with keys: "
+            "Use the available validation metrics and the requested objective and direction. "
+            "Missing metrics are unavailable. Use validation_scores for the script's metrics. "
+            "Recommend the next hyperparameter set. Return ONLY valid JSON with keys: "
             f"recommended_params (dict), reasoning (string), expected_impact (string)."
         )
         msg = self.anthropic_client.messages.create(
             model="claude-sonnet-5-5",
-            max_tokens=600,
+            max_tokens=1800,
             messages=[{"role": "user", "content": prompt}],
         )
-        return HyperparamResponse(**json.loads(msg.content[0].text))
+        if msg.stop_reason == "max_tokens":
+            raise ValueError("The hyperparameter recommendation exceeded its response budget.")
+        text = "".join(block.text for block in msg.content if block.type == "text").strip()
+        lines = text.splitlines()
+        if len(lines) >= 2 and lines[0].lower() in {"```json", "```"} and lines[-1] == "```":
+            text = "\n".join(lines[1:-1])
+        return HyperparamResponse(**json.loads(text))
 
     def explain_error(self, req: ErrorExplainRequest) -> ErrorExplainResponse:
         if self.use_mock:

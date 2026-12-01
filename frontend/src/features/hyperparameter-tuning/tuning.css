@@ -1,0 +1,63 @@
+.tuning-page { min-width: 0; }
+.tuning-page fieldset { min-width: 0; }
+.tuning-page > [role="alert"], .tuning-page > [role="status"] { margin-bottom: 1rem; }
+.tuning-page label select, .tuning-page input[type="file"] { display: block; width: 100%; margin-top: .4rem; }
+.tuning-page select { color: var(--ink); background: var(--canvas); padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; }
+.tuning-page input[type="checkbox"] { accent-color: var(--accent); }
+.tuning-page input::file-selector-button { color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: .4rem; padding: .35rem .6rem; margin-right: .5rem; }
+.tuning-page summary, .tuning-page .run-link { color: var(--accent); cursor: pointer; }
+.tuning-page .run-link { text-decoration: underline; }
+.tuning-results { display: grid; gap: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.tuning-page h3 { font-weight: 600; }
+.tuning-scroll { overflow-x: auto; max-width: 100%; }
+.tuning-page table { width: 100%; font-size: .85rem; text-align: left; border-collapse: collapse; }
+.tuning-page th, .tuning-page td { padding: .55rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tuning-page thead th { color: var(--muted); }
+.tuning-page pre { max-height: 20rem; }
+
+.tuning-page .assistant-results { grid-template-columns: minmax(0, 1fr); }
+
+.tuning-filters { display:flex; gap:.75rem; flex-wrap:wrap; margin-bottom:1rem; }
+.tuning-page .selected-run { background:var(--canvas); outline:1px solid var(--accent); outline-offset:-1px; }
+.tuning-page h4 { margin-top:.8rem; font-weight:600; }
+
+.tuning-page .tuning-results h3, .tuning-page .assistant-results > h3 {
+  font-size: 1.125rem;
+  margin-bottom: .45rem;
+}
+.tuning-page .tuning-results > section, .tuning-section-heading {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.tuning-lineage {
+  list-style: none;
+  display: grid;
+  gap: .5rem;
+  padding: 0;
+}
+.tuning-lineage li {
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  padding: .65rem .8rem;
+  overflow-wrap: anywhere;
+}
+.tuning-lineage li[data-selected="true"] {
+  border-color: var(--accent);
+}
+.tuning-lineage-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  color: var(--muted);
+  font-size: .875rem;
+  margin-bottom: .2rem;
+}
+
+.tuning-lineage-roles span {
+  max-width: 100%;
+  padding: .12rem .5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--canvas);
+  line-height: 1.3;
+}

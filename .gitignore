@@ -29,3 +29,9 @@ coverage/
 *.sqlite3-shm
 .DS_Store
 .vscode/
+*.db-journal
+*.db-wal
+*.db-shm
+.hyperflow/
+*.tsbuildinfo
+*.zip

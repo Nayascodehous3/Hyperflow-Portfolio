@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, FiniteFloat
 
 # 1. Code Suggestions
 class CodeSuggestionRequest(BaseModel):
@@ -15,10 +15,11 @@ class CodeSuggestionResponse(BaseModel):
 class ExperimentRun(BaseModel):
     run_id: int
     hyperparameters: Dict[str, Any]
-    accuracy: float
-    precision: float
-    recall: float
-    roc_auc: float
+    accuracy: FiniteFloat | None = None
+    precision: FiniteFloat | None = None
+    recall: FiniteFloat | None = None
+    roc_auc: FiniteFloat | None = None
+    validation_scores: dict[str, FiniteFloat] = Field(default_factory=dict)
 
 class HyperparamRequest(BaseModel):
     model_name: str = "GradientBoostingClassifier"
