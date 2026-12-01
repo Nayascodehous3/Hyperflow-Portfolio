@@ -1,5 +1,6 @@
 from app.ai.router import router as ai_router
 from app.debugging.routes import router as debugging_router
+from app.model.api import router as model_router
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -12,6 +13,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(model_router)
 app.include_router(ai_router)
 app.include_router(debugging_router)
 
