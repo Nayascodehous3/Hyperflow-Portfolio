@@ -1,1 +1,1 @@
-"""Independent HyperFlow tuning module."""
+"""Model execution, experiments, and optimization endpoints."""

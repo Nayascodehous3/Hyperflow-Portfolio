@@ -34,6 +34,41 @@ function parameterRows(params: Params, changes: boolean) {
 export function Parameters({params}: {params:Params}) {return <>{parameterRows(params,false)}</>}
 export function ParameterChanges({changes}: {changes:Record<string,Changes>}) {return <>{parameterRows(changes,true)}</>}
 
+function PerformanceAssessment({run}: {run:Run}) {
+  const benchmarks = Object.entries(run.benchmarks ?? {})
+  const failed = benchmarks.filter(([, value]) => !value.passed)
+  const validation = run.validation_metrics ?? {}
+  const test = run.test_metrics ?? {}
+  const objective = run.primary_metric
+  const validationScore = validation[objective]
+  const testScore = test[objective]
+  const generalizationGap = Number.isFinite(validationScore) && Number.isFinite(testScore)
+    ? Math.abs(validationScore - testScore) : undefined
+
+  return <section className="tuning-assessment" aria-label="Model performance assessment">
+    <h3>Performance assessment</h3>
+    {benchmarks.length ? <>
+      <p><strong>{failed.length ? 'Needs improvement' : 'Meets configured benchmarks'}.</strong>{' '}
+        {failed.length ? `${failed.length} of ${benchmarks.length} test benchmark${benchmarks.length === 1 ? '' : 's'} missed the target.` : `All ${benchmarks.length} configured test benchmark${benchmarks.length === 1 ? '' : 's'} passed.`}</p>
+      {failed.length > 0 && <ul>{failed.map(([name, value]) => <li key={name}>
+        {label(name)} scored {score(value.actual)} against the target {score(value.threshold)}.
+      </li>)}</ul>}
+    </> : <p><strong>Measured; no pass/fail target was set.</strong> Scores are real holdout measurements, but there is no universal “good” score across datasets and tasks. Add test thresholds above before running to define success for this project.</p>}
+    {generalizationGap !== undefined && <p>{generalizationGap > 0.1
+      ? `The ${label(objective)} validation and test scores differ by ${generalizationGap.toFixed(3)}. Treat this as a possible generalization gap; compare more runs and inspect the split and data before choosing the model.`
+      : `Validation and test ${label(objective).toLowerCase()} are within ${generalizationGap.toFixed(3)} of each other.`}</p>}
+    <h4>Next steps</h4>
+    <ul>
+      {failed.length > 0
+        ? <li>Request an AI hyperparameter proposal to explore changes aimed at the missed test targets. Review the proposal before approving another run.</li>
+        : <li>Compare this run with other configurations in Experiment History; use the same dataset and evaluation setup when comparing scores.</li>}
+      {generalizationGap !== undefined && generalizationGap > 0.1 && <li>Check for overfitting or a high-variance split before relying on this test score.</li>}
+      {!benchmarks.length && <li>Set minimum accuracy or F1 thresholds in Model Configuration on your next run if your project has acceptance criteria.</li>}
+    </ul>
+    <p className="assistant-muted">These observations summarize measured results; they do not guarantee performance on future data.</p>
+  </section>
+}
+
 const relative = (outcome:string) => ({Improved:'Above historical best',Regressed:'Below historical best',Unchanged:'Matches historical best',Mixed:'Mixed relative to historical best'} as Record<string,string>)[outcome] ?? outcome
 function Delta({title,diff,historical=false}: {title:string;diff:Difference;historical?:boolean}) {
   const outcome=(v:string)=>historical?relative(v):v
@@ -69,6 +104,7 @@ export function RunResults({run,comparison,open}: {run:Run;comparison?:Compariso
       <Table labels={['Metric','Validation','Test']} rows={Object.entries(run.validation_metrics).map(([k,v])=>[label(k),score(v),score(run.test_metrics[k])])}/>
       {Object.keys(run.benchmarks).length>0 && <Table labels={['Test benchmark','Threshold','Actual','Result']} rows={Object.entries(run.benchmarks).map(([k,v])=>[label(k),score(v.threshold),score(v.actual),v.passed?'Passed':'Failed'])}/>}
     </section>
+    <PerformanceAssessment run={run}/>
     {comparison?.comparison && <section>
       <Delta title={parentIsPreviousBest ? 'Parent Run Validation (also Previous Best)' : 'Parent Run Validation'} diff={comparison.comparison.validation_metrics}/>
       <details><summary>Parent Run Test Comparison</summary><Delta title="Parent Run Test" diff={comparison.comparison.test_metrics}/></details>

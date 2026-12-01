@@ -1,6 +1,6 @@
 import type { Analysis, Comparison, Proposal, Row, Run, Summary } from './types'
 
-const base = import.meta.env.VITE_HYPERFLOW_API_URL || 'http://127.0.0.1:8000'
+const base = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '')
 async function request<T>(path: string, body?: object, method = "POST"): Promise<T> {
   let response: Response
   try {

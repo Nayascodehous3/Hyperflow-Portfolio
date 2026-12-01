@@ -1,13 +1,10 @@
-# Model metrics and data visualization
+# Model metrics and visualization
 
-**Owner:** Mikayla Brown
+This screen is part of the React frontend. It displays measured accuracy,
+precision, recall, and F1 score; compares selected model configurations; and
+shows saved experiment history and trends.
 
-Build the experiment metrics and visualization feature here as part of the React frontend.
-
-## Scope
-
-- Display measured accuracy, precision, recall, and F1 score.
-- Compare model configurations and experiment history.
-- Render actual results returned by the backend; do not hardcode demo metrics.
-
-Coordinate the data shape with the backend model owner (Kaitlyn Pearson) before wiring charts.
+The screen reads `GET /api/experiments` through `src/api.ts`. The backend outline
+is still a proposed contract, so confirm its final response fields with the
+model evaluation owner. No example scores are hardcoded. If there are no
+results, the interface shows a clear waiting state.

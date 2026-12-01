@@ -1,0 +1,235 @@
+.live-room-start {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 28px;
+}
+
+.live-room-start .panel,
+.live-assistant-column .panel,
+.live-editor-panel {
+  min-width: 0;
+}
+
+.live-room-start .panel > .chakra-button {
+  margin-top: 16px;
+}
+
+.live-join-form {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.live-join-form input {
+  min-width: 0;
+}
+
+.live-connection-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid #dce5ef;
+  border-radius: 999px;
+  color: #68778e;
+  font-size: 13px;
+  text-transform: capitalize;
+  background: white;
+}
+
+.live-connection-badge > span,
+.live-syntax-status > span {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: #e3a43b;
+}
+
+.live-connection-badge.connected > span {
+  background: #2e9b71;
+  box-shadow: 0 0 0 3px #e4f5ed;
+}
+
+.live-room-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: -8px 0 20px;
+}
+
+.live-room-actions > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.live-room-actions code {
+  max-width: min(42vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: #516078;
+  background: #edf1f7;
+}
+
+.live-coding-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.live-editor-panel .panel-body,
+.live-editor-panel > div:last-child {
+  min-width: 0;
+}
+
+.live-participants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-height: 42px;
+  padding: 0 14px;
+  color: #697991;
+  font-size: 12px;
+}
+
+.live-participants > strong {
+  color: #344258;
+}
+
+.live-participant {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-participant i,
+.live-code-toolbar i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.live-code-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid #293248;
+  color: #afbdd2;
+  background: #19243a;
+  font-size: 12px;
+}
+
+.live-code-toolbar > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-code-toolbar i {
+  background: #e0b157;
+}
+
+.live-code-editor {
+  min-height: 460px;
+  overflow: hidden;
+  border-radius: 0 0 8px 8px;
+  background: #282c34;
+}
+
+.live-code-editor .cm-editor {
+  min-height: 460px;
+}
+
+.live-code-editor .cm-focused {
+  outline: none;
+}
+
+.live-code-editor .cm-ySelectionCaret > .cm-ySelectionInfo {
+  padding: 2px 5px;
+  border-radius: 3px;
+  font: 11px/1.4 Inter, sans-serif;
+}
+
+.live-syntax-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  color: #586982;
+  font-size: 12px;
+}
+
+.live-syntax-status.valid > span {
+  background: #2e9b71;
+}
+
+.live-syntax-status.invalid > span {
+  background: #d84d5c;
+}
+
+.live-syntax-status small {
+  margin-left: auto;
+  color: #8a97ab;
+}
+
+.live-assistant-column {
+  display: grid;
+  gap: 18px;
+}
+
+.live-field {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: #53637d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.live-assistant-column .assistant-response {
+  margin-top: 16px;
+}
+
+.live-assistant-column .assistant-response pre {
+  max-height: 250px;
+  overflow: auto;
+}
+
+@media (max-width: 1050px) {
+  .live-coding-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-assistant-column {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .live-room-start,
+  .live-assistant-column {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-room-actions,
+  .live-room-actions > div {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .live-syntax-status {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+}

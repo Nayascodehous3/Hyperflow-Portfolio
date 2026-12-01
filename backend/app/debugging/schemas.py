@@ -74,6 +74,32 @@ class IssueUpdateRequest(BaseModel):
     status: IssueStatus
 
 
+class CommentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    author: str = Field(min_length=1, max_length=100)
+    body: str = Field(min_length=1, max_length=10000)
+
+    @field_validator("author", "body")
+    @classmethod
+    def reject_blank_comment_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("value cannot be blank")
+        return normalized
+
+
+class CommentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    issue_id: str
+    author: str | None
+    body: str
+    created_at: str
+    updated_at: str
+
+
 class IssueResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

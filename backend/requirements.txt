@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+openai
+anthropic
+ruff
+websockets
+scikit-learn>=1.4,<2
+numpy
+pandas
+joblib
+httpx

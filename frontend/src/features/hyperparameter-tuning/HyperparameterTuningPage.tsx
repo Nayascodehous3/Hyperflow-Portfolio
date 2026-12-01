@@ -4,6 +4,7 @@ import { HistoryTable } from './HistoryTable'
 import { api } from './api'
 import { label, modelName, short, Parameters, ParameterChanges, RunResults } from './RunResults'
 import type { Analysis, Comparison, Model, Proposal, Row, Run, Summary } from './types'
+import contractTemplate from '../../../../demo_fixtures/model_contract_template.py?raw'
 import '../ai-assistant/assistant.css'
 import './tuning.css'
 
@@ -13,13 +14,15 @@ function canRecommend(run: Run) {
   return Number.isFinite(run.validation_metrics[run.primary_metric])
 }
 
-export function HyperparameterTuningPage() {
+export default function HyperparameterTuningPage() {
   const [tab, setTab] = useState<'tune'|'history'>('tune')
   const [source, setSource] = useState('')
   const [csv,setCsv] = useState<File>()
   const [analysis, setAnalysis] = useState<Analysis>()
   const [modelId, setModelId] = useState('')
   const [metric, setMetric] = useState('')
+  const [accuracyThreshold, setAccuracyThreshold] = useState('')
+  const [f1Threshold, setF1Threshold] = useState('')
   const [trust, setTrust] = useState(false)
   const [run, setRun] = useState<Run>()
   const [resume, setResume] = useState<Run>()
@@ -49,11 +52,13 @@ export function HyperparameterTuningPage() {
   function edit(value: string) {
     setSource(normalizeSource(value))
     setAnalysis(undefined); setModelId(''); setMetric(''); setError(''); resetRun()
+    setAccuracyThreshold(''); setF1Threshold('')
   }
   function select(model?: Model) {
     setModelId(model?.id ?? '')
     setMetric(Object.keys(model?.metrics ?? {})[0] ?? '')
     resetRun()
+    setAccuracyThreshold(''); setF1Threshold('')
   }
   function resumeModel(record: Run, report: Analysis) {
     if (record.source_digest !== report.source_digest) throw new Error('This source differs from the saved experiment. Load its original script and analyze again.')
@@ -78,8 +83,11 @@ export function HyperparameterTuningPage() {
   }
   function train() {
     if (!analysis || !selected || !trust || (run && !proposal)) return
+    const benchmarks = Object.fromEntries(Object.entries(run?.benchmarks ?? {}).map(([name, result]) => [name, result.threshold])) as Record<string, number>
+    if (accuracyThreshold !== '' && selected.metrics?.accuracy) benchmarks.accuracy = Number(accuracyThreshold)
+    if (f1Threshold !== '' && selected.metrics?.f1_score) benchmarks.f1_score = Number(f1Threshold)
     const body = {source, model_id: selected.id, source_digest: analysis.source_digest, metric,
-      benchmarks: Object.fromEntries(Object.entries(run?.benchmarks ?? {}).map(([name, result]) => [name, result.threshold])),
+      benchmarks,
       approved: true as const, trust_contract: selected.mode === 'contract'}
     void perform(run ? 'Running approved changes' : 'Running model', async () => {
       let upload
@@ -170,6 +178,10 @@ export function HyperparameterTuningPage() {
             <Button size="xs" onClick={() => {setResume(undefined); setError('')}}>Cancel resume</Button></div>}
           <label htmlFor="tuning-code">Python code</label>
           <Textarea id="tuning-code" className="assistant-editor" rows={9} value={source} onChange={e => edit(e.target.value)} placeholder="Paste your Python training script"/>
+          <div className="tuning-contract-template"><Button size="sm" variant="outline" onClick={() => {
+            if (source.trim() && !window.confirm('Replace the Python code currently in the editor with the runnable contract example?')) return
+            edit(contractTemplate)
+          }}>Load runnable contract example</Button><Text className="assistant-muted">Use this as a starting point for custom models HyperFlow cannot infer automatically.</Text></div>
           <label>Upload a Python file<input type="file" accept=".py" onChange={e => {
             const file = e.target.files?.[0]; e.target.value=''
             if (file) void perform('Reading script', async () => {
@@ -191,33 +203,51 @@ export function HyperparameterTuningPage() {
           {csv && !run && <Text>Use pd.read_csv("uploaded.csv") in your script. The saved run retains {csv.name}.</Text>}
           <Button className="assistant-submit" disabled={!source.trim()} onClick={analyze}>Analyze Script</Button>
           {analysis && <>
+            <Text className="assistant-muted">Script analysis identifies supported models, datasets, metrics, and tunable settings. It does not train or score the model. Review the detected setup, set any project targets, approve execution, and choose <strong>Run Model</strong> to get measured validation and holdout scores.</Text>
             <Text>{analysis.frameworks.join(', ')}{!analysis.models.length && ' - No supported model detected.'}</Text>
             {analysis.models.length > 0 && <label>Detected model<select disabled={!!resume} value={modelId} onChange={e => select(analysis.models.find(m => m.id===e.target.value))}>
               {analysis.models.map(m => <option key={m.id} value={m.id}>{modelName(m.label)}{analysis.models.filter(item => item.label === m.label).length > 1 && m.line && ` (line ${m.line})`}</option>)}</select></label>}
             {selected?.params && <details><summary>Detected hyperparameters</summary><Parameters params={selected.params}/></details>}
             {selected?.reason && <Text>{selected.reason}</Text>}
-            {analysis.unresolved.map(reason => <Text key={reason}>{reason}</Text>)}
+            {selected?.mode === 'contract' && <div className="tuning-contract-notice">
+              <strong>Custom model execution contract selected</strong>
+              <Text>This script’s <code>prepare_data</code>, <code>create_model</code>, <code>train</code>, and <code>evaluate</code> functions define how HyperFlow will run it and calculate scores.</Text>
+              {analysis.contract_execution_enabled === false && <Text role="alert">Contract execution is disabled in the backend. Restart FastAPI with <code>HYPERFLOW_TRUST_LOCAL_CONTRACTS=1</code> to enable approved local scripts. The script runs with the backend user’s permissions, so only enable this for code you trust.</Text>}
+            </div>}
+            {analysis.frameworks.some(name => ['torch', 'xgboost', 'tensorflow'].includes(name)) && <Text className="assistant-muted">This script uses {analysis.frameworks.filter(name => ['torch', 'xgboost', 'tensorflow'].includes(name)).join(', ')}. Install the framework packages in the backend virtual environment before running it; optional packages are listed in <code>backend/requirements-ml-extras.txt</code> (TensorFlow must be installed separately for your platform).</Text>}
+            {analysis.unresolved.length > 0 && <div className="tuning-analysis-notes">
+              <Text><strong>Automatic inspection notes.</strong> These identify syntax or library calls the automatic parser cannot interpret; they are not Python runtime errors. A selected execution contract supplies the model’s actual run and scoring steps.</Text>
+              {analysis.unresolved.map(reason => <Text key={reason}>{reason}</Text>)}
+            </div>}
             {selected && selected.mode !== 'inspect' && <>
               <label>Optimization metric<select value={metric} disabled={!!run || !!resume} onChange={e => setMetric(e.target.value)}>
                 {Object.keys(selected.metrics ?? {}).map(key => <option key={key} value={key}>{label(key)}</option>)}</select></label>
+              <div className="tuning-benchmarks"><strong>Optional model-test thresholds</strong><Text>Runs below these minimum test scores will be marked failed. Leave blank to report scores without a pass/fail threshold.</Text>
+                <div className="field-grid">
+                  {selected.metrics?.accuracy && <label>Minimum accuracy (0–1)<input type="number" min="0" max="1" step="0.01" value={accuracyThreshold} onChange={e=>setAccuracyThreshold(e.target.value)} placeholder="e.g. 0.80"/></label>}
+                  {selected.metrics?.f1_score && <label>Minimum F1 score (0–1)<input type="number" min="0" max="1" step="0.01" value={f1Threshold} onChange={e=>setF1Threshold(e.target.value)} placeholder="e.g. 0.80"/></label>}
+                </div>
+              </div>
               <label><input type="checkbox" checked={trust} onChange={e => setTrust(e.target.checked)}/> I trust this script and approve local execution.</label>
-              {!run && <Button className="assistant-submit" disabled={!trust || !metric || !!resume} onClick={train}>Run Model</Button>}
+              {!run && <Button className="assistant-submit" disabled={!trust || !metric || !!resume || (selected.mode === 'contract' && analysis.contract_execution_enabled === false)} onClick={train}>Run Model</Button>}
             </>}
           </>}
         </Stack></fieldset>
       </section>
       <section className="assistant-panel"><Heading as="h2" size="md">Results</Heading>
         <div className="assistant-results" aria-busy={!!busy}>
-          {!run && <Text className="assistant-muted">Analyze a trusted script and run the model to see measured results.</Text>}
+          {!run && <Text className="assistant-muted">After script analysis and your approval, Run Model executes the selected configuration and reports measured validation and holdout scores here. You can then request an AI proposal informed by that run and the saved experiment history.</Text>}
           {run && <><RunResults run={run} comparison={summary} open={openRun}/>
             {summary?.parameter_changes && <section><h3>Applied changes</h3><ParameterChanges changes={summary.parameter_changes}/></section>}
-            {!proposal && (canRecommend(run) ? <Button className="assistant-submit" disabled={!!busy} onClick={() => void perform('Requesting recommendations', async () => setProposal(await api.recommend(run.run_id)))}>
-              {run.source !== 'BASELINE' ? 'Continue Optimizing' : 'Get AI Recommendations'}</Button>
-              : <Text>AI recommendations require a measured score for the selected validation objective.</Text>)}
+            {!proposal && (canRecommend(run) ? <><Text>Get a tuning proposal from the configured AI service using this run’s validation scores, hyperparameters, and comparable experiment history. The proposal is untested; review it and choose Approve &amp; Run to measure the result.</Text><Button className="assistant-submit" disabled={!!busy} onClick={() => void perform('Generating tuning recommendation', async () => setProposal(await api.recommend(run.run_id)))}>
+              {run.source !== 'BASELINE' ? 'Get another tuning recommendation' : 'Get tuning recommendation'}</Button>
+              </> : <Text>AI recommendations require a measured score for the selected validation objective.</Text>)}
           </>}
           {proposal && run && <><h3>Proposed changes</h3>
+            {proposal.demo_mode && <p className="assistant-error" role="status">AI provider unavailable. This is an explanation-only fallback; no model-specific parameter changes were generated. Configure <code>OPENAI_API_KEY</code> or <code>ANTHROPIC_API_KEY</code> in the backend environment to request AI recommendations.</p>}
+            {proposal.provider && <Text className="assistant-muted">Recommendation provider: {proposal.provider === 'openai' ? 'OpenAI' : proposal.provider === 'claude' ? 'Claude' : proposal.provider}</Text>}
             {Object.keys(proposal.resolved_params).length ? <ParameterChanges changes={Object.fromEntries(Object.entries(proposal.resolved_params).map(([k,v]) => [k,{before:run.hyperparameters[k],after:v}]))}/>
-              : <Text>No eligible parameter changes were proposed.</Text>}
+              : <Text>{proposal.demo_mode ? 'No parameter changes are available until the AI provider is configured.' : 'No eligible parameter changes were proposed.'}</Text>}
             <h3>Reasoning</h3><Text>{proposal.reasoning}</Text><h3>Expected impact</h3><Text>{proposal.expected_impact}</Text>
             <Button className="assistant-submit" disabled={!!busy || !trust || !Object.keys(proposal.resolved_params).length} onClick={train}>Approve &amp; Run</Button>
             <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setProposal(undefined)}>Dismiss recommendation</Button></>}

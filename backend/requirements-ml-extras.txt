@@ -1,0 +1,5 @@
+# Optional libraries used by demo fixtures or custom model contracts.
+# Install only the frameworks required by the scripts you plan to run.
+-r requirements.txt
+torch
+xgboost

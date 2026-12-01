@@ -119,3 +119,53 @@ class ListItem(BaseModel):
     dataset_id: str | None = None
     primary_metric: str
     validation_metrics: dict[str, float]
+
+
+class ExperimentRequest(BaseModel):
+    model_name: Literal["GradientBoostingClassifier"] = "GradientBoostingClassifier"
+    dataset_ref: Literal["wine"] = "wine"
+    hyperparameters: dict[str, Any] = Field(default_factory=dict)
+    evaluation: dict[str, Any] = Field(default_factory=dict)
+    objective: Literal["accuracy", "f1_score"] = "accuracy"
+
+
+class OptimizationRequest(BaseModel):
+    model_name: Literal["GradientBoostingClassifier"] = "GradientBoostingClassifier"
+    dataset_ref: Literal["wine"] = "wine"
+    trials: int = Field(default=5, ge=1, le=20)
+    objective: Literal["accuracy", "f1_score"] = "accuracy"
+    exploration_rate: float = Field(default=0.2, ge=0, le=1)
+    suggested_params: dict[str, Any] | None = None
+
+
+class ModelMetrics(BaseModel):
+    accuracy: float
+    precision: float
+    recall: float
+    f1_score: float
+    roc_auc: float
+
+
+class ExperimentResponse(BaseModel):
+    id: str
+    created_at: str
+    model_name: str
+    dataset_name: str
+    status: str
+    hyperparameters: dict[str, Any]
+    # `metrics` are final holdout scores. During a search only the selected
+    # best candidate has these; all candidates have validation scores.
+    metrics: dict[str, float] = Field(default_factory=dict)
+    validation_metrics: dict[str, float] = Field(default_factory=dict)
+    objective: str
+    reward: float
+    optimizer_strategy: str | None = None
+
+
+class OptimizationResponse(BaseModel):
+    runs: list[ExperimentResponse]
+    best_run: ExperimentResponse
+    objective: str
+    policy: str
+    exploration_rate: float
+    trials_completed: int

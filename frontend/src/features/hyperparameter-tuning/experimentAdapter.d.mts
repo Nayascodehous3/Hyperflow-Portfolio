@@ -1,0 +1,16 @@
+import type { ExperimentRun, ModelMetrics } from "../../types";
+
+export interface ModelRunHistoryRecord {
+  run_id: string;
+  timestamp: string;
+  model_name: string;
+  dataset_id?: string;
+  dataset?: { name?: string; source?: string; id?: string } | null;
+  primary_metric?: string;
+  validation_metrics?: ModelMetrics;
+  test_metrics?: ModelMetrics;
+  hyperparameters?: Record<string, unknown>;
+  benchmarks?: Record<string, { threshold: number; actual: number; passed: boolean }>;
+}
+
+export function mapModelRun(run: ModelRunHistoryRecord): ExperimentRun;

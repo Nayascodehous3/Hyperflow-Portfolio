@@ -4,9 +4,13 @@ export interface Model {
   id: string; label: string; line?: number; mode: 'automatic' | 'contract' | 'inspect'
   metrics?: Record<string, 'min' | 'max'>; params?: Params; reason?: string
 }
-export interface Analysis { models: Model[]; frameworks: string[]; source_digest: string; unresolved: string[] }
+export interface Analysis {
+  models: Model[]; frameworks: string[]; source_digest: string; unresolved: string[]
+  contract_execution_enabled?: boolean
+}
 export interface Proposal {
   parent_run_id: string; proposal_id: string; resolved_params: Params; reasoning: string; expected_impact: string
+  demo_mode?: boolean; provider?: string | null
 }
 export interface Changes { before: unknown; after: unknown }
 export interface Difference {
