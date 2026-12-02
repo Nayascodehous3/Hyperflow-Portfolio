@@ -1,6 +1,9 @@
+import type { DatasetSplit } from './features/hyperparameter-tuning/types';
+
 export type MetricName = "accuracy" | "precision" | "recall" | "f1_score" | "roc_auc";
 
 export interface ModelMetrics {
+  [metric: string]: number | undefined;
   accuracy?: number;
   precision?: number;
   recall?: number;
@@ -15,6 +18,7 @@ export interface ExperimentRun {
   dataset_name?: string;
   dataset_id?: string;
   dataset_source?: string;
+  dataset_split?: DatasetSplit | null;
   status?: "queued" | "running" | "completed" | "failed" | string;
   hyperparameters: Record<string, unknown>;
   metrics?: ModelMetrics;
@@ -23,7 +27,10 @@ export interface ExperimentRun {
   benchmarks?: Record<string, { threshold: number; actual: number; passed: boolean }>;
   reward?: number;
   optimizer_strategy?: string;
-  objective?: MetricName;
+  objective?: string;
+  comparison_scope?: string;
+  directions?: Record<string, string>;
+  source?: string;
 }
 
 export interface DebugIssue {

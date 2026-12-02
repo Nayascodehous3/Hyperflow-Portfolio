@@ -10,9 +10,10 @@ from tempfile import TemporaryDirectory
 
 from . import ai_adapter
 from .analysis import analyze
-from .datasets import dataset_scope, decode_upload, digest, script_dataset, validate_filename
+from .datasets import benchmark_identity, dataset_scope, decode_upload, digest, script_dataset, validate_filename
 from .execution import automatic_hooks, check_plan, custom_hooks, describe, measure, workspace_file
 from .history import History
+from .schemas import DatasetSplit
 
 
 def compare(before, after, directions):
@@ -90,6 +91,8 @@ def identify(entry, data, source):
             "pipeline": recipe.get("pipeline"), "metrics": entry["metrics"], "options": recipe.get("metrics"),
             "split": recipe.get("split"), "data": dataset, "inner": data_hash((data["train"], data["validation"])),
             "sklearn": version("scikit-learn") if recipe else None}
+    if entry["mode"] == "automatic" and data.get("dataset_split", {}).get("source") == "custom":
+        spec["split_override"] = data["dataset_split"]["percentages"]
     if entry["mode"] == "contract":
         spec["implementation"] = source
     return dataset, digest(spec)
@@ -138,6 +141,8 @@ def summarize(result):
                "primary_vs_previous_best": result["primary_vs_previous_best"],
                "best_run_id": result["best_run"]["run_id"],
                "duration_seconds": run["duration_seconds"], "benchmarks": run["benchmarks"]}
+    if "dataset_split" in run:
+        summary["dataset_split"] = run["dataset_split"]
     if parent:
         summary["parameter_changes"] = {k: {"before": parent["hyperparameters"].get(k), "after": v}
                                         for k, v in run["hyperparameters"].items()
@@ -174,7 +179,8 @@ def dispatch(req, root, db=None, provider=None):
                                                      "metric": parent["primary_metric"]})
         result = {"proposal_id": uuid.uuid4().hex, "parent_run_id": parent["run_id"], "source_run_ids": ids,
                   "recommended_params": raw["recommended_params"], "resolved_params": fixed,
-                  "reasoning": raw["reasoning"], "expected_impact": raw["expected_impact"]}
+                  "reasoning": raw["reasoning"], "expected_impact": raw["expected_impact"],
+                  "demo_mode": raw.get("demo_mode", False), "provider": raw.get("provider")}
         store.save_proposal(result)
         return result
 
@@ -193,7 +199,8 @@ def dispatch(req, root, db=None, provider=None):
     report["source_digest"] = digest(source)
     if action == "analyze":
         return report
-    if action not in ("baseline", "evaluate") or req.get("approved") is not True:
+    preview_split = action == "split-preview"
+    if not preview_split and (action not in ("baseline", "evaluate") or req.get("approved") is not True):
         raise ValueError("Baseline or evaluate requires approved=true.")
     if req.get("source_digest", digest(source)) != digest(source):
         raise ValueError("Source changed since review.")
@@ -203,11 +210,26 @@ def dispatch(req, root, db=None, provider=None):
     if len(choices) != 1:
         raise ValueError("Select exactly one executable model_id from analyze; unresolved scripts require a contract.")
     entry = choices[0]
+    override = req.get("split_override")
+    if override is not None:
+        override = DatasetSplit.model_validate(override).model_dump()
+    if entry["mode"] == "contract":
+        if override is not None:
+            raise ValueError("Custom execution contracts control their own dataset splitting.")
+        if preview_split:
+            return {"source": "contract"}
     with TemporaryDirectory() as temp:
-        store = History(db)
+        store = None if preview_split else History(db)
         parent = store.run(req["parent_run_id"]) if action == "evaluate" else None
         if parent and parent.get("source_digest") != digest(source):
             raise ValueError("Parent model, dataset, splits or evaluation configuration differs.")
+        if parent:
+            saved_override = (parent.get("dataset_split") or {}).get("percentages")
+            if override is not None and override != saved_override:
+                raise ValueError("Reruns inherit their parent's dataset split. Start a new experiment to change it.")
+            override = saved_override
+            if override is not None and entry["mode"] != "automatic":
+                raise ValueError("The saved split requires automatic model execution.")
         if parent and entry["mode"] == "automatic":
             saved_metrics = (parent.get("validation_entry") or {}).get("recipe", {}).get("metrics")
             if saved_metrics and all(entry["recipe"]["metrics"].get(name) == options
@@ -251,12 +273,15 @@ def dispatch(req, root, db=None, provider=None):
             else:
                 data = hooks.prepare_data()
         else:
-            hooks = automatic_hooks(entry, root, uploaded)
+            hooks = automatic_hooks(entry, root, uploaded, override)
             data = hooks.prepare_data()
+        split_metadata = data.get("dataset_split") if entry["mode"] == "automatic" else {"source": "contract"}
         prepared, evaluation_scope = identify(entry, data, digest(source))
         info = info or script_dataset(entry, data.get("content_id", prepared))
         recipe_dataset = entry.get("recipe", {}).get("dataset", {})
         scope = dataset_scope(evaluation_scope, info, recipe_dataset.get("target"))
+        if preview_split:
+            return {**split_metadata, "scope": scope}
         legacy_lineage = False
         if parent:
             parent_group = store.group(parent)
@@ -309,6 +334,10 @@ def dispatch(req, root, db=None, provider=None):
                   "proposal_id": proposal["proposal_id"] if proposal else None,
                   "benchmarks": benchmarks(test, entry["metrics"], req.get("benchmarks", {})),
                   "duration_seconds": round(time.monotonic()-started, 4)}
-        if "source" in req:
-            record["script_source"] = source
+        benchmark_dataset = info
+        if entry["mode"] == "contract" and info["source"] != "upload" and data.get("content_id"):
+            benchmark_dataset = {"source": "identified contract dataset", "id": data["content_id"]}
+        record["benchmark_identity"] = benchmark_identity(entry, benchmark_dataset, digest(source))
+        record["dataset_split"] = split_metadata
+        record["script_source"] = source
         return view(store, store.save(record, blob))

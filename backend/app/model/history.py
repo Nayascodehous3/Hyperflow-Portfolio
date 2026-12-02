@@ -83,7 +83,7 @@ class History:
             if run_id is None:
                 db.execute("DELETE FROM proposals")
                 db.execute("DELETE FROM runs")
-                db.execute("DELETE FROM datasets")
+                self.prune_datasets(db)
                 return
             records = [json.loads(row[0]) for row in db.execute("SELECT record FROM runs")]
             if not any(r["run_id"] == run_id for r in records):
@@ -107,10 +107,17 @@ class History:
                 affected_proposals.add(own_proposal)
             db.executemany("DELETE FROM proposals WHERE id=?", ((pid,) for pid in affected_proposals))
             db.execute("DELETE FROM runs WHERE id=?", (run_id,))
-            db.execute("""DELETE FROM datasets WHERE NOT EXISTS (
-                SELECT 1 FROM runs WHERE
-                    json_extract(record,'$.dataset.source')='upload' AND
-                    json_extract(record,'$.dataset.id')=datasets.id)""")
+            self.prune_datasets(db)
+
+    @staticmethod
+    def prune_datasets(db):
+        protected = ""
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='benchmark_suites'").fetchone():
+            protected = " AND NOT EXISTS (SELECT 1 FROM benchmark_suites WHERE dataset_id=datasets.id)"
+        db.execute("""DELETE FROM datasets WHERE NOT EXISTS (
+            SELECT 1 FROM runs WHERE
+                json_extract(record,'$.dataset.source')='upload' AND
+                json_extract(record,'$.dataset.id')=datasets.id)""" + protected)
 
     def run(self, run_id):
         with closing(self.connect()) as db:

@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@chakra-ui/react";
 import { getIssues } from "../../api";
@@ -39,7 +40,7 @@ export default function DashboardPage({ onNavigate, onOpenFile }: { onNavigate: 
   const openIssues = issues.filter((issue) => issue.status.toLowerCase() !== "resolved").length;
 
   return <>
-    <PageHeader eyebrow="TEAM WORKSPACE" title="Good to see you, Mikayla" description="Your machine-learning workspace at a glance." action={<Button variant="outline" onClick={() => void refresh()}>↻ &nbsp; Refresh</Button>} />
+    <PageHeader eyebrow="TEAM WORKSPACE" title="Good to see you, Mikayla" description="Your machine-learning workspace at a glance." action={<Button className="page-refresh" variant="outline" onClick={() => void refresh()}><RefreshCw size={14} aria-hidden="true" /> Refresh</Button>} />
     <section className="welcome-banner"><div className="welcome-copy"><span className="welcome-label">PROJECT OVERVIEW</span><h2>Build, evaluate, and improve your models.</h2><p>Keep your code, experiments, and team debugging in one place.</p><Button className="banner-button" onClick={() => onNavigate("editor")}>Open code workspace <span aria-hidden="true">→</span></Button></div><div className="banner-art" aria-hidden="true"><span className="art-orbit orbit-one"/><span className="art-orbit orbit-two"/><span className="art-core">H</span><span className="art-node node-one"/><span className="art-node node-two"/><span className="art-node node-three"/></div></section>
     <div className="section-heading"><div><h2>Project activity</h2><p>Live counts from the connected services</p></div>{status === "error" && <span className="connection-note">Waiting for backend connection</span>}</div>
     <div className="metric-grid four-columns">

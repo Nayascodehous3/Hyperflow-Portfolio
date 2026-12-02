@@ -45,7 +45,11 @@ def prepare_data(dataset_path=None):
     train_x, validation_x, train_y, validation_y = train_test_split(
         trainval_x, trainval_y, test_size=0.2, stratify=trainval_y, random_state=42
     )
+    from joblib import hash as data_hash
+
     return {
+        # A stable whole-dataset fingerprint lets benchmarks match across partitions.
+        "content_id": data_hash((features, labels), hash_name="sha1"),
         "train": (train_x, train_y),
         "validation": (validation_x, validation_y),
         "refit": (trainval_x, trainval_y),

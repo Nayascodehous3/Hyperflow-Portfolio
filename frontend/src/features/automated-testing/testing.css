@@ -1,0 +1,85 @@
+.model-testing [role="status"], .model-testing .testing-error{ margin-bottom: .7rem; }
+.model-testing .testing-error{ color: #ffb4c2; border: 1px solid #773c50; border-radius: .6rem; padding: .65rem .8rem; }
+.model-testing .testing-layout{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: .85rem; }
+.model-testing .testing-controls{ display: grid; gap: .75rem; min-width: 0; }
+.model-testing .testing-designer{
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas: "editor suites" "workflow suites";
+  align-items: start;
+  gap: .85rem;
+}
+.model-testing .testing-feedback{ grid-column: 1 / -1; }
+.model-testing .testing-editor{ grid-area: editor; }
+.model-testing .testing-benchmark-workflow{ grid-area: workflow; }
+.model-testing .testing-library{ grid-area: suites; }
+.model-testing .testing-panel{
+  min-width: 0;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: var(--chakra-radii-panel, 8px);
+  background: var(--panel);
+  display: grid;
+  gap: .68rem;
+}
+.model-testing .testing-panel h2, .model-testing .testing-cases li{ display: flex; align-items: center; gap: .5rem; }
+.model-testing .testing-panel h2{ min-width: 0; }
+.model-testing .testing-panel svg{ flex-shrink: 0; }
+.model-testing .testing-panel-title{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .45rem; }
+.model-testing .testing-panel fieldset{ min-width: 0; display: grid; gap: .6rem; }
+.model-testing .testing-panel button, .model-testing .testing-panel input{ max-width: 100%; }
+.model-testing .testing-panel > button, .model-testing .testing-panel fieldset > button, .model-testing .testing-thresholds > button, .model-testing .testing-preview > button{ justify-self: start; }
+.model-testing .testing-panel input:not([type="file"]){
+  min-width: 0; width: 100%; border: 1px solid var(--line); border-radius: .5rem;
+  background: var(--canvas); padding: .42rem .6rem;
+}
+.model-testing .testing-muted{ color: var(--muted); font-size: .84rem; }
+.model-testing .testing-model-summary{
+  display: grid;
+  gap: .35rem;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  padding: .65rem;
+  overflow-wrap: anywhere;
+}
+.model-testing .testing-benchmark-workflow{ grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+.model-testing .testing-thresholds, .model-testing .testing-preview{ min-width: 0; display: grid; align-content: start; gap: .6rem; }
+.model-testing .testing-thresholds{ padding-right: .8rem; }
+.model-testing .testing-preview{ border-left: 1px solid var(--line); padding-left: .8rem; }
+.model-testing .testing-benchmark{ display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(4.8rem, 5.7rem); gap: .45rem; align-items: center; }
+.model-testing .testing-benchmark label{ font-size: .86rem; overflow-wrap: anywhere; }
+.model-testing .testing-benchmark input{ font-variant-numeric: tabular-nums; }
+.model-testing .testing-controls form{ display: grid; gap: .6rem; }
+.model-testing .testing-controls form button{ justify-self: start; }
+.model-testing .testing-cases, .model-testing .testing-suites{ list-style: none; display: grid; gap: .45rem; padding: 0; }
+.model-testing .testing-cases li{ flex-wrap: wrap; background: var(--canvas); border: 1px solid var(--line); border-radius: .5rem; padding: .38rem .55rem; }
+.model-testing .testing-cases svg{ color: var(--blue); }
+.model-testing .testing-suites li{ display: grid; gap: .35rem; padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--canvas); overflow-wrap: anywhere; }
+.model-testing .testing-suites li[data-selected="true"]{ border-color: var(--blue); }
+.model-testing .testing-suite-name{ display: flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.model-testing .testing-counts{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.model-testing .testing-counts div{ display: flex; flex-direction: column-reverse; align-items: center; background: var(--canvas); border: 1px solid var(--line); border-radius: .55rem; padding: .55rem .25rem; }
+.model-testing .testing-counts dt{ color: var(--muted); font-size: .8rem; text-align: center; }
+.model-testing .testing-counts dd{ color: var(--blue); font-size: 1.35rem; font-weight: 700; line-height: 1.15; }
+.model-testing .testing-counts dd.testing-pass, .model-testing .testing-pass{ color: #a1e9ba; }
+.model-testing .testing-counts dd.testing-fail, .model-testing .testing-fail{ color: #ffb2c1; }
+.model-testing .testing-table{ overflow-x: auto; }
+.model-testing .testing-table table{ width: 100%; border-collapse: collapse; text-align: left; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.model-testing .testing-table caption{ text-align: left; color: var(--muted); padding: 0 0 .45rem; }
+.model-testing .testing-table th, .model-testing .testing-table td{ padding: .5rem; border-bottom: 1px solid var(--line); }
+.model-testing .testing-table thead{ background: var(--canvas); }
+.model-testing .testing-summary{ color: #ffb4c2; background: #302033; border: 1px solid #773c50; border-radius: .6rem; padding: .55rem .7rem; font-size: .85rem; }
+.model-testing .testing-summary ul{ padding-inline-start: 1rem; list-style: disc; }
+.model-testing .benchmark-run-results{ display: grid; gap: .45rem; }
+@media (max-width: 1120px) {
+  .model-testing .testing-designer { grid-template-columns: minmax(0, 1fr); grid-template-areas: "editor" "workflow" "suites"; }
+}
+@media (max-width: 960px) {
+  .model-testing .testing-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 680px) {
+  .model-testing .testing-benchmark-workflow { grid-template-columns: minmax(0, 1fr); }
+  .model-testing .testing-thresholds { padding-right: 0; }
+  .model-testing .testing-preview { border-left: 0; border-top: 1px solid var(--line); margin-top: .8rem; padding: .8rem 0 0; }
+}
