@@ -1,3 +1,5 @@
+import type { DatasetSplit } from './features/hyperparameter-tuning/types';
+
 export type MetricName = "accuracy" | "precision" | "recall" | "f1_score" | "roc_auc";
 
 export interface ModelMetrics {
@@ -16,6 +18,7 @@ export interface ExperimentRun {
   dataset_name?: string;
   dataset_id?: string;
   dataset_source?: string;
+  dataset_split?: DatasetSplit | null;
   status?: "queued" | "running" | "completed" | "failed" | string;
   hyperparameters: Record<string, unknown>;
   metrics?: ModelMetrics;

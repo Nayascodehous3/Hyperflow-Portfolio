@@ -51,6 +51,11 @@ def analyze(body: schemas.Script):
     return {**report, "contract_execution_enabled": os.getenv("HYPERFLOW_TRUST_LOCAL_CONTRACTS") == "1"}
 
 
+@router.post("/split-preview")
+def split_preview(body: schemas.SplitPreview):
+    return operation("split-preview", body)
+
+
 @router.post("/runs", response_model=schemas.Summary, response_model_exclude_unset=True)
 def baseline(body: schemas.Baseline):
     return operation("baseline", body)

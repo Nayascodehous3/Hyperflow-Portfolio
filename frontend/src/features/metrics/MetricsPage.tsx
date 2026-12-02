@@ -1,3 +1,4 @@
+import { splitLabel } from "./trendGroups";
 import { RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button, Input } from "@chakra-ui/react";
@@ -40,12 +41,12 @@ export default function MetricsPage() {
     <div className="metric-grid five-columns">
       {latest && availableMetrics([latest]).map((metric) => <MetricCard key={metric.key} label={metric.label} value={formatMetric(holdoutScores(latest)[metric.key],metric.key)} helper="Holdout test" icon="-" />)}
     </div>
-    <Panel title="Performance trends" description="Explore how each holdout test metric changes across the latest saved runs">
+    <Panel title="Performance trends" description="Explore holdout scores by model and evaluation setup. Splits are shown as training / validation / holdout.">
       <MetricTrendChart experiments={experiments} />
     </Panel>
     <Panel title="Compare configurations" description="Select up to three runs to compare their validation and holdout test scores. Full configurations are available in Tuning." action={selected.length > 0 ? <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear selection</Button> : undefined}>
-      {selectedRuns.length > 1 && !comparableDataset && <InlineNotice tone="info">These runs use different datasets. Their scores are shown side by side, but direct ranking may not be meaningful.</InlineNotice>}
-      {selectedRuns.length ? <div className="comparison-wrap"><table className="comparison-table insights-comparison"><thead><tr><th>Metric</th>{selectedRuns.map((run) => <th key={run.id}>{run.model_name}<small>{run.dataset_name}</small><small title={run.id}>{run.id.slice(0, 8)}</small></th>)}</tr></thead><tbody>
+      {selectedRuns.length > 1 && !comparable && <InlineNotice tone="info">These runs have different or unverified evaluation setups. Differences may reflect the data or split as well as hyperparameters.</InlineNotice>}
+      {selectedRuns.length ? <div className="comparison-wrap"><table className="comparison-table insights-comparison"><thead><tr><th>Metric</th>{selectedRuns.map((run) => <th key={run.id}>{run.model_name}<small>{run.dataset_name}</small><small>{splitLabel(run.dataset_split)}</small><small title={run.id}>{run.id.slice(0, 8)}</small></th>)}</tr></thead><tbody>
         <tr className="comparison-section-row"><th colSpan={selectedRuns.length + 1}>Validation scores</th></tr>
         {validationMetrics.map((metric) => <tr key={`validation-${metric.key}`}><th>{metric.label}</th>{selectedRuns.map((run) => <td key={run.id}>{formatMetric(run.validation_metrics?.[metric.key],metric.key)}</td>)}</tr>)}
         <tr className="comparison-section-row"><th colSpan={selectedRuns.length + 1}>Holdout test scores</th></tr>

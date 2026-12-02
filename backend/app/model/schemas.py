@@ -1,4 +1,5 @@
-from typing import Any, Literal
+from math import isclose
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -22,11 +23,30 @@ class Upload(Input):
     base64: str = Field(max_length=2796204)
 
 
-class Baseline(Script):
+Percentage = Annotated[float, Field(strict=True, gt=0, lt=100, allow_inf_nan=False)]
+
+
+class DatasetSplit(Input):
+    train: Percentage
+    validation: Percentage
+    test: Percentage
+
+    @model_validator(mode="after")
+    def whole_dataset(self):
+        if not isclose(self.train + self.validation + self.test, 100, rel_tol=0, abs_tol=1e-8):
+            raise ValueError("Training, validation and test percentages must add up to 100%.")
+        return self
+
+
+class SplitPreview(Script):
     upload: Upload | None = None
+    model_id: str | None = None
+    split_override: DatasetSplit | None = None
+
+
+class Baseline(SplitPreview):
     approved: Literal[True]
     trust_contract: bool = False
-    model_id: str | None = None
     metric: str | None = None
     benchmarks: dict[str, float] = Field(default_factory=dict)
     source_digest: str | None = None
@@ -64,6 +84,7 @@ class Comparison(BaseModel):
 
 
 class Summary(Comparison):
+    dataset_split: dict | None = None
     benchmark: dict | None = None
     model_name: str
     source: str
@@ -106,6 +127,7 @@ class Preview(BaseModel):
 
 
 class ListItem(BaseModel):
+    dataset_split: dict | None = None
     hyperparameters: dict[str, Any] = Field(default_factory=dict)
     test_metrics: dict[str, float] = Field(default_factory=dict)
     benchmark: dict | None = None

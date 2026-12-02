@@ -1,4 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { HowItWorks } from '@/components/HowItWorks'
+import { DatasetSplitEditor, parseSplit } from './DatasetSplit'
+import type { SplitDraft } from './DatasetSplit'
 import { InlineNotice, PageHeader } from '@/components/ui'
 import contractTemplate from '../../../../demo_fixtures/model_contract_template.py?raw'
 import { Button, Heading, Stack, Text, Textarea } from '@chakra-ui/react'
@@ -26,6 +29,7 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
   const handledResume = useRef<TuningHandoff>(undefined)
   const [tab, setTab] = useState<'tune'|'history'>('tune')
   const [csv,setCsv] = useState<Upload>()
+  const [splitDraft, setSplitDraft] = useState<SplitDraft>()
   const [suite,setSuite] = useState<SavedSuite>()
   const [analysis, setAnalysis] = useState<Analysis>()
   const [modelId, setModelId] = useState('')
@@ -43,6 +47,7 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
   const [error, setError] = useState('')
   const lock = useRef(false)
   const selected = analysis?.models.find(m => m.id === modelId)
+  const splitOverride = parseSplit(splitDraft)
 
 
   async function perform(label: string, action: () => Promise<void>) {
@@ -57,11 +62,16 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
   function resetRun() {
     setRun(undefined); setSummary(undefined); setProposal(undefined); setTrust(false)
   }
+  function changeSplit(value?: SplitDraft) {
+    setSplitDraft(value)
+  }
   function edit(value: string) {
+    changeSplit()
     setSource(normalizeSource(value))
     setSuite(undefined); setAnalysis(undefined); setModelId(''); setMetric(''); setError(''); resetRun()
   }
   function select(model?: Model) {
+    changeSplit()
     setSuite(undefined)
     setModelId(model?.id ?? '')
     setMetric(Object.keys(model?.metrics ?? {})[0] ?? '')
@@ -112,12 +122,13 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
 
   function train() {
     if (!analysis || !selected || !trust || (run && !proposal)) return
+    if (!run && splitDraft && !splitOverride) return
     if (selected.mode === 'contract' && analysis.contract_execution_enabled === false) return
     const body = {source, model_id: selected.id, source_digest: analysis.source_digest, metric,
       approved: true as const, trust_contract: selected.mode === 'contract'}
     void perform(run ? 'Running approved changes' : 'Running model', async () => {
       const result = run && proposal ? await api.rerun(run.run_id, proposal.proposal_id, body)
-        : await api.baseline({...body, upload: csv, benchmark_suite_id: suite?.id})
+        : await api.baseline({...body, upload: csv, benchmark_suite_id: suite?.id, split_override: splitOverride})
       setProposal(undefined); setSummary(result)
       setRun(undefined)
       try {
@@ -205,6 +216,7 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
 
   return <div className="tuning-page">
     <PageHeader title="Hyperparameter Tuning" description="Evaluate your Python model and compare approved hyperparameter changes."/>
+    <HowItWorks><p>HyperFlow analyzes Python scripts to detect supported models, datasets, hyperparameters, and evaluation settings. For supported scikit-learn recipes, it reconstructs the estimator or pipeline and applies approved parameter changes. AI recommendations use validation scores from comparable prior runs with matching evaluation partitions. Training fits the model for validation; a fresh fit on training and validation rows is scored on the separate test set. Use the custom model contract example for unsupported models, dynamic Python, or custom data and training workflows. The contract supplies its own loading, splitting, training, and scoring logic. Run only scripts you trust.</p></HowItWorks>
     <div className="model-tabs" role="group" aria-label="Tuning view">
       <Button size="sm" disabled={!!busy} aria-pressed={tab==='tune'} onClick={() => {setTab('tune'); setError('')}}>Tune Model</Button>
       <Button size="sm" disabled={!!busy} aria-pressed={tab==='history'} onClick={historyTab}>Experiment History</Button>
@@ -296,8 +308,9 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
               <label>Optimization metric<select value={metric} disabled={!!run || !!resume} onChange={e => setMetric(e.target.value)}>
                 {Object.keys(selected.metrics ?? {}).map(key => <option key={key} value={key}>{label(key)}</option>)}</select></label>
 
+              {!run && !resume && <DatasetSplitEditor model={selected} draft={splitDraft} onChange={changeSplit}/>}
               <label className="model-trust"><input type="checkbox" checked={trust} onChange={e => setTrust(e.target.checked)}/> I trust this script and approve local execution.</label>
-              {!run && <Button className="model-primary" disabled={!trust || !metric || !!resume || (selected.mode === 'contract' && analysis.contract_execution_enabled === false)} onClick={train}>Run Model</Button>}
+              {!run && <Button className="model-primary" disabled={!trust || !metric || !!resume || (!!splitDraft && !splitOverride) || (selected.mode === 'contract' && analysis.contract_execution_enabled === false)} onClick={train}>Run Model</Button>}
             </>}
           </div>}
         </Stack></fieldset>

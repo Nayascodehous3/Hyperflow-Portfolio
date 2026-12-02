@@ -1,4 +1,4 @@
-import type { Analysis, Comparison, Proposal, Row, Run, Summary } from './types'
+import type { SplitPercentages, Analysis, Comparison, Proposal, Row, Run, Summary } from './types'
 
 const base = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001'
 async function request<T>(path: string, body?: object, method = "POST"): Promise<T> {
@@ -17,7 +17,7 @@ async function request<T>(path: string, body?: object, method = "POST"): Promise
   }
   return response.json()
 }
-type Execution = {benchmark_suite_id?: string; upload?: {filename:string;base64:string}; source: string; model_id: string; source_digest: string; metric: string; approved: true; trust_contract: boolean}
+type Execution = {split_override?: SplitPercentages; benchmark_suite_id?: string; upload?: {filename:string;base64:string}; source: string; model_id: string; source_digest: string; metric: string; approved: true; trust_contract: boolean}
 const path = (id: string) => 'runs/' + encodeURIComponent(id)
 export const api = {
   analyze: (source: string) => request<Analysis>('analyze', {source}),

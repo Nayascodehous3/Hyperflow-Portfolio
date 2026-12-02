@@ -42,3 +42,19 @@ def script_dataset(entry, prepared_hash):
     if "csv" in spec:
         return {"name": spec["csv"], "source": "workspace CSV", "id": prepared_hash}
     return {"name": "Unidentified dataset", "source": "custom contract", "id": prepared_hash}
+
+
+def benchmark_identity(entry, dataset, source_digest):
+    """Identify a model and dataset independently of its evaluation partitions."""
+    kind, identifier = dataset.get("source"), dataset.get("id")
+    if not identifier:
+        return None
+    if entry.get("mode") == "contract":
+        # The contract label is generic. Its source identifies the custom model.
+        if kind not in ("upload", "identified contract dataset") or not source_digest:
+            return None
+        return ["contract", source_digest, kind, identifier]
+    recipe = entry.get("recipe") or {}
+    if not recipe or not entry.get("label") or kind not in ("sklearn", "workspace CSV", "upload"):
+        return None
+    return [entry["label"], recipe.get("task"), kind, identifier, recipe["dataset"].get("target")]

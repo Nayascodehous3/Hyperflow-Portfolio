@@ -11,7 +11,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, StringConstraints
 
-from ..model.datasets import decode_upload, script_dataset
+from ..model.datasets import benchmark_identity, decode_upload, script_dataset
+from ..model.execution import automatic_dataset, dataset_content
 from ..model.history import History
 from ..model.schemas import Upload
 from ..model.worker import execute
@@ -36,6 +37,8 @@ class DraftInput(BaseModel):
     source: str = Field(min_length=1, max_length=1048576)
     model_id: str = Field(min_length=1, max_length=128)
     upload: Upload | None = None
+    # Accepted for older clients. Split settings are irrelevant to benchmark suites.
+    split_override: dict | None = None
 
 
 class Draft(DraftInput):
@@ -159,10 +162,11 @@ def upload_data(body):
         raise HTTPException(422, str(exc)) from exc
 
 
-def describe_draft(body):
+def describe_model(body, require_dataset=True):
     dataset, blob = upload_data(body)
+    root = Path(os.getenv("HYPERFLOW_TUNING_ROOT", "."))
     try:
-        analysis = execute({"action": "analyze", "source": body.source}, Path(os.getenv("HYPERFLOW_TUNING_ROOT", ".")))
+        analysis = execute({"action": "analyze", "source": body.source}, root)
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(408, "Model analysis timed out.") from exc
     except (ValueError, OSError) as exc:
@@ -175,15 +179,28 @@ def describe_draft(body):
     if dataset and entry["mode"] == "automatic" and spec.get("csv") not in ("uploaded.csv", dataset["name"]):
         raise HTTPException(422, "Read uploaded.csv or the exact uploaded filename in your CSV script.")
     if not dataset:
-        dataset = script_dataset(entry, None)
+        content = None
+        if "csv" in spec:
+            try:
+                content = dataset_content(*automatic_dataset(entry, root))
+            except (ValueError, OSError, KeyError) as exc:
+                if require_dataset:
+                    raise HTTPException(422, "Cannot identify the workspace dataset. Upload the CSV or check its path and target column.") from exc
+        dataset = script_dataset(entry, content)
     config = {"source": body.source, "source_digest": analysis["source_digest"], "model_id": entry["id"],
               "model_name": entry["label"], "dataset": dataset, "directions": entry["metrics"],
-              "benchmarks": body.benchmarks}
-    return config, blob, make_cases(body.benchmarks, entry["metrics"])
+              "benchmark_identity": benchmark_identity(entry, dataset, analysis["source_digest"])}
+    return config, blob
+
+
+def describe_draft(body):
+    config, blob = describe_model(body)
+    config["benchmarks"] = body.benchmarks
+    return config, blob, make_cases(body.benchmarks, config["directions"])
 
 
 def public_suite(suite):
-    return {key: value for key, value in suite.items() if key not in ("source", "source_digest", "upload")}
+    return {key: value for key, value in suite.items() if key not in ("source", "source_digest", "upload", "benchmark_identity", "expected_scope", "split_override", "dataset_split")}
 
 
 @router.post("/suites/preview")
@@ -194,8 +211,8 @@ def preview_draft(body: Draft):
 
 @router.post("/suites/match")
 def match_suite(body: DraftInput):
-    dataset, _ = upload_data(body)
-    suite = BenchmarkStore().match(body.source, body.model_id, dataset["id"] if dataset else None)
+    config, _ = describe_model(body, require_dataset=False)
+    suite = BenchmarkStore().match(config)
     return public_suite(suite) if suite else None
 
 
@@ -214,7 +231,10 @@ def create_suite(body: SaveSuite):
 @router.get("/suites/{suite_id}")
 def get_suite(suite_id: str):
     store = BenchmarkStore()
-    return store.restore(store.get(suite_id))
+    restored = store.restore(store.get(suite_id))
+    for key in ("benchmark_identity", "expected_scope", "split_override", "dataset_split"):
+        restored.pop(key, None)
+    return restored
 
 
 @router.put("/suites/{suite_id}")

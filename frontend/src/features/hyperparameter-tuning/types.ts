@@ -1,10 +1,17 @@
 import type { BenchmarkStatus } from '../automated-testing/api'
 
 export type Params = Record<string, unknown>
+export type SplitPercentages = Record<'train' | 'validation' | 'test', number>
+export interface DatasetSplit {
+  source: 'script' | 'custom' | 'contract'
+  percentages?: SplitPercentages
+  counts?: SplitPercentages
+  total?: number
+}
 export type Scores = Record<string, number>
 export interface Model {
   id: string; label: string; line?: number; mode: 'automatic' | 'contract' | 'inspect'
-  recipe?: {pipeline?: boolean; steps?: {class: string; params: Params}[]; task?: string; dataset?: {csv?: string; loader?: string}}
+  recipe?: {split?: {train_size?: number | null; test_size?: number | null}; pipeline?: boolean; steps?: {class: string; params: Params}[]; task?: string; dataset?: {csv?: string; loader?: string}}
   metrics?: Record<string, 'min' | 'max'>; params?: Params; reason?: string
 }
 export interface Analysis { models: Model[]; frameworks: string[]; source_digest: string; unresolved: string[]; contract_execution_enabled?: boolean }
@@ -34,6 +41,7 @@ export interface Row {
 }
 export interface Run extends Omit<Row, 'is_best'> {
   source_digest: string; script_source?: string | null; validation_entry?: Model; hyperparameters: Params; test_metrics: Scores
+  dataset_split?: DatasetSplit | null
   parent_run_id?: string | null
   model_overrides?: Params
   ai_response?: {resolved_params?: Params; applied_params?: Params} | null

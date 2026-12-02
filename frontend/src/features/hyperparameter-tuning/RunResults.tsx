@@ -1,3 +1,4 @@
+import { SplitSummary } from './DatasetSplit'
 import type { ReactNode } from 'react'
 import { parameterOrigins } from './parameterOrigins'
 import { Button } from '@chakra-ui/react'
@@ -126,6 +127,13 @@ export function RunResults({run, comparison, open, onRetest, busy}: {
         {metric !== run.primary_metric && <DisplayChip>Comparison: {label(metric)}</DisplayChip>}
       </div>
     </header>
+
+    <section className="dataset-split" aria-label="Saved dataset split">
+      <h3>Dataset Split</h3>
+      {run.dataset_split?.source === 'script' && <p className="run-note">Script-defined split</p>}
+      {run.dataset_split?.source === 'custom' && <p className="run-note">Custom percentages</p>}
+      <SplitSummary split={run.dataset_split} saved/>
+    </section>
 
     <details className="run-disclosure" key={run.run_id} open={run.source === 'AI_RERUN'}>
       <summary>Model configuration and hyperparameters</summary>

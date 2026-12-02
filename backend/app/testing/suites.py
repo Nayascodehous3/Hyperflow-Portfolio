@@ -7,7 +7,7 @@ from contextlib import closing
 
 from fastapi import HTTPException
 
-from ..model.datasets import digest
+from ..model.datasets import benchmark_identity, script_dataset
 from ..model.history import History
 
 
@@ -58,9 +58,10 @@ class BenchmarkStore:
             else:
                 for row in db.execute("SELECT * FROM benchmark_suites"):
                     existing = self.unpack(row)
-                    if (existing["source_digest"], existing["model_id"], existing["dataset_id"]) == (
-                            config["source_digest"], config["model_id"], dataset_id):
-                        raise HTTPException(409, "This script, model and dataset already have a saved suite.")
+                    if self.same_model_dataset(existing, config) or (
+                        not config.get("benchmark_identity") and self.same_draft(existing, config)
+                    ):
+                        raise HTTPException(409, "This model and dataset already have a saved suite.")
                 suite_id = uuid.uuid4().hex
                 if blob is not None:
                     db.execute("INSERT OR IGNORE INTO datasets VALUES(?,?)", (dataset_id, blob))
@@ -81,49 +82,75 @@ class BenchmarkStore:
                 raise HTTPException(404, "Benchmark suite was not found.")
             self.history.prune_datasets(db)
 
-    def match(self, source, model_id, dataset_id):
-        return next((suite for suite in self.list() if (
-            suite["source_digest"], suite["model_id"], suite["dataset_id"]) ==
-            (digest(source), model_id, dataset_id)), None)
-
     @staticmethod
-    def matches_run(suite, run):
-        dataset = run.get("dataset") or {}
-        upload_id = dataset.get("id") if dataset.get("source") == "upload" else None
+    def same_draft(suite, config):
+        return all(suite.get(key) == config.get(key) for key in ("source_digest", "model_id"))
+
+    @classmethod
+    def same_model_dataset(cls, suite, config):
+        identity = config.get("benchmark_identity")
+        if not identity:
+            return False
+        if suite.get("benchmark_identity"):
+            return suite["benchmark_identity"] == identity
+
+        # Old suites did not store an independent model/dataset identity.
+        dataset = suite.get("dataset") or {}
+        if dataset.get("source") == "sklearn":
+            return (identity[0] == suite.get("model_name")
+                    and identity[2:4] == ["sklearn", dataset.get("id")])
+        if dataset.get("source") == "upload":
+            return (cls.same_draft(suite, config) and identity[2:4] == ["upload", suite.get("dataset_id")])
+        if dataset.get("source") == "custom contract":
+            return cls.same_draft(suite, config) and identity[2] == "identified contract dataset"
+        return False
+
+    @classmethod
+    def compatible(cls, suite, config, scores=None, prior_report=False):
+        identified = cls.same_model_dataset(suite, config)
+        if not identified and not (prior_report and not suite.get("benchmark_identity")):
+            return False
+        return all(
+            suite["directions"].get(metric) in {"min", "max"}
+            and config.get("directions", {}).get(metric) == suite["directions"].get(metric)
+            and (scores is None or metric in scores)
+            for metric in suite["benchmarks"]
+        )
+
+    def match(self, config):
+        return next((suite for suite in self.list() if self.compatible(suite, config)), None)
+
+    @classmethod
+    def matches_run(cls, suite, run, prior_report=False):
         entry = run.get("validation_entry") or {}
-        return (suite["directions"] == run.get("directions")
-                and (suite["source_digest"], suite["model_id"], suite["dataset_id"]) ==
-                (run.get("source_digest"), entry.get("id"), upload_id))
+        dataset = run.get("dataset") or script_dataset(entry, None)
+        identity = run.get("benchmark_identity") or benchmark_identity(entry, dataset, run.get("source_digest"))
+        return cls.compatible(suite, {**run, "benchmark_identity": identity, "model_id": entry.get("id")},
+                              run.get("validation_metrics") or {}, prior_report=prior_report)
 
     def resolve(self, run, requested=None):
-        group = self.history.group(run)
-        if group[0] == "unverified":
-            return None
-        key = json.dumps(group)
         with closing(self.history.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM benchmark_suites WHERE scope=?", (key,)).fetchone()
-            # A pending suite applies automatically to an exact first submission, even
-            # when the run is started directly from Tuning.
-            if row is None:
-                if requested:
-                    candidates = db.execute("SELECT * FROM benchmark_suites WHERE id=?", (requested,))
-                else:
-                    candidates = db.execute("SELECT * FROM benchmark_suites WHERE scope IS NULL")
-                for candidate in candidates:
-                    suite = self.unpack(candidate)
-                    if candidate[1] is None and self.matches_run(suite, run):
-                        db.execute("UPDATE benchmark_suites SET scope=? WHERE id=?", (key, candidate[0]))
-                        row = (*candidate[:1], key, *candidate[2:])
-                        break
-            return self.unpack(row) if row else None
+            suites = [self.unpack(row) for row in db.execute("SELECT * FROM benchmark_suites ORDER BY rowid DESC")]
+            prior = [row[0] for row in db.execute(
+                "SELECT suite_id FROM benchmark_reports WHERE run_id=? ORDER BY rowid DESC", (run["run_id"],)
+            )]
+            selected = requested or (prior[0] if prior else None)
+            suites.sort(key=lambda suite: suite["id"] != selected)
+            for suite in suites:
+                if self.matches_run(suite, run, prior_report=suite["id"] in prior):
+                    if not suite.get("benchmark_identity") and run.get("benchmark_identity"):
+                        suite["benchmark_identity"] = run["benchmark_identity"]
+                        config = {k: v for k, v in suite.items() if k not in ("id", "scope", "revision", "dataset_id")}
+                        db.execute("UPDATE benchmark_suites SET config=? WHERE id=?",
+                                   (json.dumps(config), suite["id"]))
+                    return suite
+        return None
 
     def reports(self, runs, include_details=False):
         with closing(self.history.connect()) as db:
             db.execute("BEGIN")
-            suites = [self.unpack(row) for row in db.execute("SELECT * FROM benchmark_suites")]
-            active = {suite["scope"]: suite for suite in suites if suite["scope"] is not None}
-            pending = [suite for suite in suites if suite["scope"] is None]
+            suites = [self.unpack(row) for row in db.execute("SELECT * FROM benchmark_suites ORDER BY rowid DESC")]
             if len(runs) == 1:
                 reports = db.execute("SELECT run_id,suite_id,revision,report FROM benchmark_reports WHERE run_id=? ORDER BY rowid",
                                      (runs[0]["run_id"],))
@@ -138,13 +165,14 @@ class BenchmarkStore:
         statuses = {}
         for run in runs:
             rid = run["run_id"]
-            group = self.history.group(run)
-            suite = active.get(json.dumps(group))
-            if suite is None and group[0] != "unverified":
-                suite = next((candidate for candidate in pending if self.matches_run(candidate, run)), None)
             latest, versions = saved.get(rid, ({}, {}))
-            current = versions.get((suite["id"], suite["revision"])) if suite else None
             historical = latest.get("report")
+            preferred = (historical or {}).get("evaluated_suite", {}).get("id")
+            candidates = sorted(suites, key=lambda suite: suite["id"] != preferred)
+            reported = {suite_id for suite_id, _ in versions}
+            suite = next((candidate for candidate in candidates
+                          if self.matches_run(candidate, run, prior_report=candidate["id"] in reported)), None)
+            current = versions.get((suite["id"], suite["revision"])) if suite else None
             report = current or historical
             status = current["status"] if current else "Outdated" if historical else "Not Tested"
             item = {"status": status}

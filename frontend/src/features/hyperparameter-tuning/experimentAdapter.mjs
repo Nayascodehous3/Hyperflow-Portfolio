@@ -13,6 +13,7 @@ export function mapModelRun(run) {
     model_name: run.model_name,
     dataset_name: run.dataset?.name ?? "Dataset not identified",
     dataset_id: run.dataset_id ?? run.dataset?.id,
+    dataset_split: run.dataset_split,
     dataset_source: run.dataset?.source,
     status: "completed",
     hyperparameters: run.hyperparameters ?? {},

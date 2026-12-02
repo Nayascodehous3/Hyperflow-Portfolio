@@ -1,3 +1,4 @@
+import type { DatasetSplit } from './types';
 import type { ExperimentRun, ModelMetrics } from "../../types";
 
 export interface ModelRunHistoryRecord {
@@ -5,6 +6,7 @@ export interface ModelRunHistoryRecord {
   timestamp: string;
   model_name: string;
   dataset_id?: string;
+  dataset_split?: DatasetSplit | null;
   dataset?: { name?: string; source?: string; id?: string } | null;
   primary_metric?: string;
   source?: string;

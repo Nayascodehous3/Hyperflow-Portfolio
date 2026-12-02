@@ -114,7 +114,7 @@ export function BenchmarkDesigner({onOpenTuning}: {onOpenTuning: (handoff: {benc
             setModelId(report.models.find(model => model.mode !== 'inspect')?.id ?? '')
           })}>Analyze Script</Button>}
         {analysis && <label className="testing-model-select">Detected model<select value={modelId} onChange={e => {
-          setModelId(e.target.value); setTargets({}); setCases(undefined); setDataset(undefined)
+          setModelId(e.target.value); setTargets({}); setDataset(undefined)
         }}>
           {!selectable.length && <option value="">No executable model detected</option>}
           {selectable.map(model => <option key={model.id} value={model.id}>

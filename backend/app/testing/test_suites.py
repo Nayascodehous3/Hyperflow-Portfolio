@@ -120,6 +120,28 @@ def test_classification_suite_ranking_revision_and_mocked_ai(app, monkeypatch):
         assert len(result(client.get("/model/runs"))) == 3
 
 
+def test_same_suite_applies_on_different_splits(app):
+    with TestClient(app) as client:
+        inputs = analyze(client, WINE.read_text(encoding="utf8"))
+        suite = save_suite(client, inputs, {"accuracy_score": 0.0})
+        request = {**inputs, "approved": True}
+        default = result(client.post("/model/runs", json=request))
+        custom = result(client.post("/model/runs", json={
+            **request, "split_override": {"train": 60, "validation": 20, "test": 20},
+        }))
+        for run in (default, custom):
+            assert run["benchmark"]["status"] == "Pass"
+            assert run["benchmark"]["suite"]["id"] == suite["id"]
+        hist = result(client.get("/model/runs"))
+        assert len({row["comparison_scope"] for row in hist}) == 2
+        result(client.post("/testing/suites", json={**inputs, "name": "Duplicate suite",
+                      "benchmarks": {"accuracy_score": 0.5},
+                      "split_override": {"train": 60, "validation": 20, "test": 20}}), 409)
+        report = result(client.post(f"/testing/runs/{custom['run_id']}/retest"))
+        assert report["suite"]["id"] == suite["id"]
+        assert report["cases"][0]["actual"] == custom["validation_metrics"]["accuracy_score"]
+
+
 def csv_upload(multiplier):
     csv = "feature,target\n" + "".join(f"{i},{multiplier * i + i % 7}\n" for i in range(80))
     return {"filename": "data.csv", "base64": base64.b64encode(csv.encode()).decode()}

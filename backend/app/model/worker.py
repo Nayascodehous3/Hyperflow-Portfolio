@@ -9,7 +9,7 @@ from .service import dispatch
 
 
 def execute(body, root, db=None):
-    if body["action"] not in {"baseline", "evaluate", "analyze"}:
+    if body["action"] not in {"baseline", "evaluate", "analyze", "split-preview"}:
         return dispatch(body, root, db)
     message = {"req": body, "root": str(Path(root).resolve()), "db": str(Path(db).resolve()) if db else None}
     proc = subprocess.run([sys.executable, "-B", "-m", "backend.app.model.worker"],

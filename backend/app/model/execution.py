@@ -45,28 +45,77 @@ def workspace_file(root, filename):
     return path
 
 
-def automatic_hooks(entry, root, uploaded_csv=None):
-    from sklearn import datasets, metrics
-    from sklearn.base import clone
+def split_counts(total, percentages):
+    # Allocate complete samples by largest remainder, keeping ties deterministic.
+    keys = ("train", "validation", "test")
+    amounts = {key: total * percentages[key] / sum(percentages.values()) for key in keys}
+    counts = {key: math.floor(amounts[key]) for key in keys}
+    priority = sorted(keys, key=lambda key: amounts[key] - counts[key], reverse=True)
+    for key in priority[:total - sum(counts.values())]:
+        counts[key] += 1
+    if min(counts.values()) < 1:
+        raise ValueError("Dataset is too small for these percentages to give every partition a sample.")
+    return counts
+
+
+def partition_data(x, y, spec, override=None):
     from sklearn.model_selection import train_test_split
+
+    outer = spec["split"]
+    shuffled = outer.get("shuffle", True)
+    stratified = spec["stratify"]
+    inner = {"test_size": 0.25, "shuffle": shuffled, "random_state": outer.get("random_state")}
+    if override is not None:
+        counts = split_counts(len(y), override)
+        if "r2_score" in spec.get("metrics", {}) and min(counts["validation"], counts["test"]) < 2:
+            raise ValueError("R-squared requires at least two samples in each evaluation partition.")
+        stratified = shuffled and spec["task"] == "classifier"
+        outer = {**inner, "test_size": counts["test"]}
+        inner = {**inner, "test_size": counts["validation"]}
+
+    try:
+        pool, test, pool_labels, test_labels = train_test_split(x, y, stratify=y if stratified else None, **outer)
+        train, val, labels, targets = train_test_split(pool, pool_labels,
+                                                       stratify=pool_labels if stratified else None, **inner)
+    except ValueError as exc:
+        raise ValueError(f"Dataset split is not possible: {exc}") from exc
+    if override is not None and stratified:
+        classes = set(y)
+        if any(set(part) != classes for part in (labels, targets, test_labels)):
+            raise ValueError("These percentages leave a class missing from a partition. Increase the smallest partition or add more samples for rare classes.")
+    counts = {"train": len(labels), "validation": len(targets), "test": len(test_labels)}
+    metadata = {"source": "script" if override is None else "custom", "counts": counts, "total": len(y)}
+    if override is not None:
+        metadata["percentages"] = override
+    return {"train": (train, labels), "validation": (val, targets), "refit": (pool, pool_labels),
+            "test": (test, test_labels), "dataset_split": metadata}
+
+
+def automatic_dataset(entry, root, uploaded_csv=None):
+    from sklearn import datasets
+
+    data = entry["recipe"]["dataset"]
+    if "csv" in data:
+        import pandas as pd
+        frame = pd.read_csv(uploaded_csv or workspace_file(root, data["csv"]))
+        return frame.drop(columns=[data["target"]]), frame[data["target"]]
+    return getattr(datasets, data["loader"].split(".")[-1])(return_X_y=True)
+
+
+def dataset_content(x, y):
+    from joblib import hash as data_hash
+    return data_hash((x, y), hash_name="sha1")
+
+
+def automatic_hooks(entry, root, uploaded_csv=None, split_override=None):
+    from sklearn import metrics
+    from sklearn.base import clone
     spec = entry["recipe"]
     estimator = prototype(spec)
 
     def prepare_data():
-        data = spec["dataset"]
-        if "csv" in data:
-            import pandas as pd
-            frame = pd.read_csv(uploaded_csv or workspace_file(root, data["csv"]))
-            x, y = frame.drop(columns=[data["target"]]), frame[data["target"]]
-        else:
-            x, y = getattr(datasets, data["loader"].split(".")[-1])(return_X_y=True)
-        from joblib import hash as data_hash
-        content_id = data_hash((x, y), hash_name="sha1")
-        a, b, c, d = train_test_split(x, y, stratify=y if spec["stratify"] else None, **spec["split"])
-        options = {"test_size": 0.25, "shuffle": spec["split"].get("shuffle", True),
-                   "random_state": spec["split"].get("random_state")}
-        train, val, labels, targets = train_test_split(a, c, stratify=c if spec["stratify"] else None, **options)
-        return {"content_id": content_id, "train": (train, labels), "validation": (val, targets), "refit": (a, c), "test": (b, d)}
+        x, y = automatic_dataset(entry, root, uploaded_csv)
+        return {"content_id": dataset_content(x, y), **partition_data(x, y, spec, split_override)}
 
     def evaluate(model, split):
         predictions = model.predict(split[0])

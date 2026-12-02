@@ -178,3 +178,14 @@
 
 .parameter-groups { display: grid; gap: .65rem; }
 .parameter-identifier { display: block; color: var(--muted); font-weight: normal; overflow-wrap: anywhere; }
+
+
+.model-how-it-works { margin: .65rem 0 1rem; }
+.model-how-it-works > summary { width: 100%; }
+.model-how-it-works > div { line-height: 1.55; }
+.dataset-split { display: grid; gap: .45rem; min-width: 0; padding: .6rem; border: 1px solid var(--line); border-radius: .55rem; }
+.dataset-split h3 { margin: 0; font-size: .9rem; }
+.dataset-split-fields, .dataset-split-summary { display: flex; gap: .5rem; flex-wrap: wrap; }
+.dataset-split-fields > label { flex: 1 1 5rem; display: grid; gap: .2rem; min-width: 0; }
+.dataset-split-fields input { min-width: 0; width: 100%; }
+.dataset-split-summary > span { font-size: .8rem; }
