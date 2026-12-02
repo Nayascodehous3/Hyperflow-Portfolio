@@ -1,7 +1,11 @@
+const aliases = {accuracy_score: 'accuracy', precision_score: 'precision', recall_score: 'recall', roc_auc_score: 'roc_auc'};
+const normalize = (values = {}) => Object.fromEntries(Object.entries(values ?? {})
+  .map(([key, value]) => [Object.hasOwn(aliases, key) ? aliases[key] : key, value]));
+
 /** Convert Member 3's saved-run response to the shared Member 4 dashboard shape. */
 export function mapModelRun(run) {
-  const validation = run.validation_metrics ?? {};
-  const test = run.test_metrics ?? {};
+  const validation = normalize(run.validation_metrics);
+  const test = normalize(run.test_metrics);
   const metrics = test;
   return {
     id: run.run_id,
@@ -16,6 +20,9 @@ export function mapModelRun(run) {
     validation_metrics: validation,
     test_metrics: test,
     benchmarks: run.benchmarks ?? {},
+    source: run.source,
+    directions: normalize(run.directions),
+    comparison_scope: run.comparison_scope,
     objective: run.primary_metric,
   };
 }

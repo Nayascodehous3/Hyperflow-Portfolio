@@ -7,6 +7,9 @@ export interface ModelRunHistoryRecord {
   dataset_id?: string;
   dataset?: { name?: string; source?: string; id?: string } | null;
   primary_metric?: string;
+  source?: string;
+  comparison_scope?: string;
+  directions?: Record<string, string>;
   validation_metrics?: ModelMetrics;
   test_metrics?: ModelMetrics;
   hyperparameters?: Record<string, unknown>;

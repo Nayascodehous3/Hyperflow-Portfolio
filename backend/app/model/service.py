@@ -174,7 +174,8 @@ def dispatch(req, root, db=None, provider=None):
                                                      "metric": parent["primary_metric"]})
         result = {"proposal_id": uuid.uuid4().hex, "parent_run_id": parent["run_id"], "source_run_ids": ids,
                   "recommended_params": raw["recommended_params"], "resolved_params": fixed,
-                  "reasoning": raw["reasoning"], "expected_impact": raw["expected_impact"]}
+                  "reasoning": raw["reasoning"], "expected_impact": raw["expected_impact"],
+                  "demo_mode": raw.get("demo_mode", False), "provider": raw.get("provider")}
         store.save_proposal(result)
         return result
 
@@ -309,6 +310,5 @@ def dispatch(req, root, db=None, provider=None):
                   "proposal_id": proposal["proposal_id"] if proposal else None,
                   "benchmarks": benchmarks(test, entry["metrics"], req.get("benchmarks", {})),
                   "duration_seconds": round(time.monotonic()-started, 4)}
-        if "source" in req:
-            record["script_source"] = source
+        record["script_source"] = source
         return view(store, store.save(record, blob))

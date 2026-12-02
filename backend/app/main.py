@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.live_collaboration.routes import http_router as live_collaboration_http_router
 from app.live_collaboration.routes import websocket_router as live_collaboration_websocket_router
 from app.model.router import router as experiment_router
+from app.testing.api import router as testing_router
 
 app = FastAPI(title="HyperFlow Backend")
 
@@ -19,6 +20,7 @@ app.add_middleware(
 )
 
 app.include_router(model_router)
+app.include_router(testing_router)
 app.include_router(experiment_router)
 app.include_router(ai_router)
 app.include_router(debugging_router)

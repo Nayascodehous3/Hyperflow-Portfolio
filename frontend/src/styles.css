@@ -399,3 +399,23 @@ body { color: #e5e7ed; background: #14161b; }
   .sidebar nav { display: flex; overflow-x: auto; gap: 4px; }.nav-group { display: contents; }.nav-link { width: auto !important; flex: 0 0 auto; padding: 0 9px !important; font-size: 9px !important; }.nav-icon { width: 13px; }
   .main-area { margin-left: 0; }.topbar { height: 45px; padding: 0 14px; }.topbar-shortcut { display: none; }.page-content { padding: 19px 13px 35px; }.page-header { align-items: flex-start; flex-direction: column; margin-bottom: 17px; }.page-header h1 { font-size: 22px; }.welcome-banner { min-height: 170px; padding: 20px; }.welcome-copy h2 { max-width: 290px; font-size: 19px; }.banner-art { right: -70px; opacity: .5; }.metric-grid { gap: 8px; }.metric-grid.five-columns { grid-template-columns: repeat(2,minmax(0,1fr)); }.metric-card { padding: 11px; }.metric-card > strong { font-size: 19px; }.dashboard-grid,.experiment-layout,.editor-layout,.debug-layout { grid-template-columns: 1fr; }.page-header-action { align-self: flex-start; }.field-grid { grid-template-columns: 1fr; }.testing-summary { align-items: flex-start; flex-direction: column; }.best-run-banner { grid-template-columns: 1fr auto; }.best-run-banner > p { grid-column: 1 / -1; justify-self: start; }.panel { padding: 13px; }.data-table { min-width: 750px; }.comparison-table { min-width: 500px; }.metric-chart-controls { align-items: flex-start; flex-direction: column; }
 }
+
+.insights-comparison { table-layout: fixed; min-width: 0; }
+.insights-comparison th, .insights-comparison td { white-space: normal; overflow-wrap: anywhere; }
+.metric-chart-controls { flex-wrap: wrap; }
+.metric-chart-controls label { min-width: 0; flex-wrap: wrap; }
+.metric-chart-controls select { min-width: 0; max-width: 100%; }
+
+/* Keep native popup options legible independently of the closed control. */
+.app-shell select { color-scheme: dark; }
+.app-shell select :is(option, optgroup) { background-color: #191c24; color: #e0e5ef; }
+.app-shell select option:checked { background-color: #2c3a59; color: #fff; }
+.app-shell select:not(:disabled):hover { border-color: #8196c3; }
+.app-shell select:disabled, .app-shell select option:disabled { color: #a0a6b4; background-color: #252832; }
+.app-shell :is(select, button):focus-visible { outline: 2px solid var(--blue, #84a4ff); outline-offset: 2px; }
+.app-shell :is(select, button):disabled { cursor: not-allowed; }
+.page-header-action .page-refresh {
+  color: #dbe8ff; border-color: #657da8; background-color: #222c41;
+}
+.page-header-action .page-refresh:not(:disabled):hover { color: #fff; background-color: #2c3a59; }
+.page-header-action .page-refresh:disabled { color: #a0a6b4; border-color: #414858; background-color: #252832; }

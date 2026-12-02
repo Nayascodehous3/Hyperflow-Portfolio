@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+import sqlite3
 from functools import partial
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -7,11 +9,14 @@ from subprocess import TimeoutExpired
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from starlette.routing import NoMatchFound
 
+from ..testing.api import after_training
+from ..testing.suites import BenchmarkStore
 from . import ai_adapter, schemas
 from .history import History
 from .service import dispatch, summarize, view
 from .worker import execute
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/model", tags=["Model experiments"])
 
 
@@ -25,7 +30,15 @@ def operation(action, body, *, provider=None, **extra):
             result = execute(req, root)
         else:
             result = dispatch(req, root, provider=provider)
-        return summarize(result) if "new_run" in result else result
+        if "new_run" not in result:
+            return result
+        summary = summarize(result)
+        try:
+            summary["benchmark"] = after_training(result["new_run"], req.get("benchmark_suite_id"))
+        except (HTTPException, sqlite3.Error, OSError):
+            logger.exception("Benchmark processing failed for run %s", summary["run_id"])
+            summary["benchmark"] = {"status": "Test Error", "error": "Could not save benchmark results."}
+        return summary
     except TimeoutExpired as exc:
         raise HTTPException(408, "Execution exceeded five minutes") from exc
     except (ValueError, OSError) as exc:
@@ -34,7 +47,8 @@ def operation(action, body, *, provider=None, **extra):
 
 @router.post("/analyze", response_model=schemas.Analysis)
 def analyze(body: schemas.Script):
-    return operation("analyze", body)
+    report = operation("analyze", body)
+    return {**report, "contract_execution_enabled": os.getenv("HYPERFLOW_TRUST_LOCAL_CONTRACTS") == "1"}
 
 
 @router.post("/runs", response_model=schemas.Summary, response_model_exclude_unset=True)
@@ -59,6 +73,7 @@ def history(scope: str | None = None, model_name: str | None = None, dataset_id:
             ranked = value if run["directions"][name] == "max" else -value
             if key not in best or ranked > best[key][0]:
                 best[key] = (ranked, run["run_id"])
+    benchmarks = BenchmarkStore(store).reports([run for run, _ in records])
     rows = []
     for run, group in records:
         name = metric or run["primary_metric"]
@@ -67,7 +82,7 @@ def history(scope: str | None = None, model_name: str | None = None, dataset_id:
             continue
         best_metrics = [key for key in run.get("validation_metrics", {})
                         if best.get((group, key), (None, None))[1] == run["run_id"]]
-        rows.append({**run, "best_metrics": best_metrics, "comparison_scope": json.dumps(group),
+        rows.append({**run, "benchmark": benchmarks[run["run_id"]], "best_metrics": best_metrics, "comparison_scope": json.dumps(group),
                      "ranking_metric": name, "is_best": name in best_metrics})
     return rows
 
@@ -96,9 +111,11 @@ def clear_runs(confirm: bool = False):
 @router.get("/runs/{run_id}", response_model=schemas.Record)
 def detail(run_id: str):
     try:
-        return History().run(run_id)
+        store = History()
+        run = store.run(run_id)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
+    return {**run, "benchmark": BenchmarkStore(store).reports([run], include_details=True)[run_id]}
 
 
 @router.post("/runs/{run_id}/recommend", response_model=schemas.Preview | schemas.Proposal)

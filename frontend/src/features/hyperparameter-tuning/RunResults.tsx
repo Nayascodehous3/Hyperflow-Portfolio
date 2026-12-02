@@ -1,4 +1,8 @@
-import type { Changes, Comparison, Difference, Params, Row, Run } from './types'
+import type { ReactNode } from 'react'
+import { parameterOrigins } from './parameterOrigins'
+import { Button } from '@chakra-ui/react'
+import { BenchmarkChip, DisplayChip } from './DisplayChip'
+import type { Changes, Comparison, Difference, Model, Params, Row, Run } from './types'
 
 export function label(key: string) {
   const names: Record<string,string> = {f1_score:'F1',roc_auc:'ROC AUC',r2_score:'R-squared',BASELINE:'Manual Run',AI_RERUN:'AI Rerun',MANUAL:'Manual Run'}
@@ -10,117 +14,181 @@ export const short = (id: string) => id.slice(0,8)
 export const datasetName = (r: Pick<Row,'dataset'>) => r.dataset?.name ?? 'Unidentified (legacy)'
 export const score = (n?: number | null) => n == null ? 'Unavailable' : n.toFixed(4)
 function setting(value: unknown) {
+  if (value === undefined) return 'Unavailable'
   if (value === null) return 'None'
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
-function Table({labels,rows}: {labels:string[]; rows:string[][]}) {
+function Table({labels,rows}: {labels:string[]; rows:ReactNode[][]}) {
   return <div className="tuning-scroll"><table><thead><tr>{labels.map(l=><th key={l}>{l}</th>)}</tr></thead>
     <tbody>{rows.map(([k,...cells],i)=><tr key={i}><th scope="row">{k}</th>{cells.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table></div>
 }
-function parameterRows(params: Params, changes: boolean) {
-  const groups: Record<string,string[][]> = Object.create(null)
-  for (const [key,val] of Object.entries(params)) {
-    if (!changes && (val === null || val === 'deprecated')) continue
-    const parts=key.split('__')
-    const name=parts.pop()!
-    const group=parts.join(' / ') || 'Model or pipeline'
-    const row=changes ? [name,setting((val as Changes).before),setting((val as Changes).after)] : [name,setting(val)]
-    ;(groups[group] ??= []).push(row)
+function parameterRows(params: Params, changes = false, proposed = false) {
+  const groups = new Map<string, ReactNode[][]>()
+  for (const [key, value] of Object.entries(params)) {
+    const parts = key.split('__')
+    const name = parts.pop()!.replaceAll('_', ' ')
+    const group = parts.join(' / ') || 'Model or pipeline'
+    const identifier = <><strong>{name}</strong><small className="parameter-identifier"><code>{key}</code></small></>
+    const row = changes ? [identifier, setting((value as Changes).before), setting((value as Changes).after)]
+      : [identifier, setting(value)]
+    groups.set(group, [...(groups.get(group) ?? []), row])
   }
-  return Object.entries(groups).map(([group,rows])=><section key={group}><h4>{group}</h4>
-    <Table labels={changes ? ['Parameter','Current','New'] : ['Parameter','Value']} rows={rows}/></section>)
-}
-export function Parameters({params}: {params:Params}) {return <>{parameterRows(params,false)}</>}
-export function ParameterChanges({changes}: {changes:Record<string,Changes>}) {return <>{parameterRows(changes,true)}</>}
-
-function PerformanceAssessment({run}: {run:Run}) {
-  const benchmarks = Object.entries(run.benchmarks ?? {})
-  const failed = benchmarks.filter(([, value]) => !value.passed)
-  const validation = run.validation_metrics ?? {}
-  const test = run.test_metrics ?? {}
-  const objective = run.primary_metric
-  const validationScore = validation[objective]
-  const testScore = test[objective]
-  const generalizationGap = Number.isFinite(validationScore) && Number.isFinite(testScore)
-    ? Math.abs(validationScore - testScore) : undefined
-
-  return <section className="tuning-assessment" aria-label="Model performance assessment">
-    <h3>Performance assessment</h3>
-    {benchmarks.length ? <>
-      <p><strong>{failed.length ? 'Needs improvement' : 'Meets configured benchmarks'}.</strong>{' '}
-        {failed.length ? `${failed.length} of ${benchmarks.length} test benchmark${benchmarks.length === 1 ? '' : 's'} missed the target.` : `All ${benchmarks.length} configured test benchmark${benchmarks.length === 1 ? '' : 's'} passed.`}</p>
-      {failed.length > 0 && <ul>{failed.map(([name, value]) => <li key={name}>
-        {label(name)} scored {score(value.actual)} against the target {score(value.threshold)}.
-      </li>)}</ul>}
-    </> : <p><strong>Measured; no pass/fail target was set.</strong> Scores are real holdout measurements, but there is no universal “good” score across datasets and tasks. Add test thresholds above before running to define success for this project.</p>}
-    {generalizationGap !== undefined && <p>{generalizationGap > 0.1
-      ? `The ${label(objective)} validation and test scores differ by ${generalizationGap.toFixed(3)}. Treat this as a possible generalization gap; compare more runs and inspect the split and data before choosing the model.`
-      : `Validation and test ${label(objective).toLowerCase()} are within ${generalizationGap.toFixed(3)} of each other.`}</p>}
-    <h4>Next steps</h4>
-    <ul>
-      {failed.length > 0
-        ? <li>Request an AI hyperparameter proposal to explore changes aimed at the missed test targets. Review the proposal before approving another run.</li>
-        : <li>Compare this run with other configurations in Experiment History; use the same dataset and evaluation setup when comparing scores.</li>}
-      {generalizationGap !== undefined && generalizationGap > 0.1 && <li>Check for overfitting or a high-variance split before relying on this test score.</li>}
-      {!benchmarks.length && <li>Set minimum accuracy or F1 thresholds in Model Configuration on your next run if your project has acceptance criteria.</li>}
-    </ul>
-    <p className="assistant-muted">These observations summarize measured results; they do not guarantee performance on future data.</p>
-  </section>
+  return [...groups].map(([group, rows]) => <section key={group}><h4>{group}</h4>
+    <Table labels={changes ? ['Parameter', proposed ? 'Current' : 'Previous', proposed ? 'Proposed' : 'Current'] : ['Parameter', 'Value']} rows={rows}/></section>)
 }
 
-const relative = (outcome:string) => ({Improved:'Above historical best',Regressed:'Below historical best',Unchanged:'Matches historical best',Mixed:'Mixed relative to historical best'} as Record<string,string>)[outcome] ?? outcome
-function Delta({title,diff,historical=false}: {title:string;diff:Difference;historical?:boolean}) {
-  const outcome=(v:string)=>historical?relative(v):v
-  return <section><h3>{title} &middot; {outcome(diff.classification)}</h3>
-    <Table labels={['Metric','Before','Selected','Difference','Outcome']} rows={Object.entries(diff.metrics).map(([k,v])=>[label(k),score(v.before),score(v.after),score(v.delta),outcome(v.outcome)])}/></section>
+export function ParameterChanges({changes, proposed = false}: {changes: Record<string, Changes>; proposed?: boolean}) {
+  return <>{parameterRows(changes, true, proposed)}</>
 }
-export function RunResults({run,comparison,open}: {run:Run;comparison?:Comparison;open:(id:string)=>void}) {
+
+export function Parameters({params, model, run, comparison}: {
+  params: Params; model?: Model; run?: Run; comparison?: Comparison
+}) {
+  const { aiApplied, otherChanges, inherited, declared, additional, unapplied, knownSource } =
+    parameterOrigins(params, model, run, comparison?.parameter_changes)
+  const has = (values: Params) => Object.keys(values).length > 0
+  return <div className="parameter-groups">
+    {has(aiApplied) && <section><h4>AI recommendations applied in this run</h4><ParameterChanges changes={aiApplied}/></section>}
+    {has(otherChanges) && <section><h4>Other changes from parent</h4><ParameterChanges changes={otherChanges}/></section>}
+    {has(unapplied) && <details className="run-disclosure">
+      <summary>Recommendations not applied as proposed</summary>{parameterRows(unapplied)}
+    </details>}
+    {run?.source === 'AI_RERUN' && !has(aiApplied) && <p className="run-note">
+      {run.ai_response?.applied_params ? 'No matching AI changes are recorded for this run.' : 'AI change details are unavailable for this run.'}
+    </p>}
+    {has(declared) && <section><h4>Declared in Python script</h4>{parameterRows(declared)}</section>}
+    {has(inherited) && <details className="run-disclosure"><summary>Inherited overrides</summary>{parameterRows(inherited)}</details>}
+    {has(additional) && <details className="run-disclosure">
+      <summary>{knownSource ? 'Additional model parameters' : 'Parameters with unspecified origin'}</summary>{parameterRows(additional)}
+    </details>}
+    {!has(params) && <p className="run-note">No saved parameters.</p>}
+  </div>
+}
+
+const relative = (outcome: string) => ({
+  Improved: 'Above historical best', Regressed: 'Below historical best',
+  Unchanged: 'Matches historical best', Mixed: 'Mixed relative to historical best',
+} as Record<string, string>)[outcome] ?? outcome
+
+const outcomeText = (outcome: string) => outcome === 'Regressed' ? 'Worsened' : outcome
+const metricValue = (value?: number | null) => value == null ? '—' : score(value)
+
+function Delta({title, diff, historical = false}: {title: string; diff: Difference; historical?: boolean}) {
+  const outcome = historical ? relative : outcomeText
+  return <details className="run-disclosure">
+    <summary>{title} <DisplayChip>{outcome(diff.classification)}</DisplayChip></summary>
+    <Table labels={['Metric', 'Before', 'Selected', 'Difference', 'Outcome']}
+      rows={Object.entries(diff.metrics).map(([key, value]) => [label(key), score(value.before), score(value.after),
+        score(value.delta), outcome(value.outcome)])}/>
+  </details>
+}
+
+export function RunResults({run, comparison, open, onRetest, busy}: {
+  run: Run; comparison?: Comparison; open: (id: string) => void; onRetest: () => void; busy: boolean
+}) {
   const metric = comparison?.comparison_metric ?? run.primary_metric
+  const parent = comparison?.comparison
+  const parentIsPreviousBest = parent && comparison?.parent_run_id === comparison?.previous_best_run_id
   const roles = new Map<string, string[]>()
-  if (comparison?.parent_run_id) {
+  if (comparison) {
     const relationships: [string, string | null][] = [
       ['Selected Run', run.run_id],
       ['Starting Run', comparison.baseline_run_id],
       ['Parent Run', comparison.parent_run_id],
       ['Previous Best', comparison.previous_best_run_id],
-      ['Best After This Run', comparison.best_run_id],
+      ['Current Best', comparison.best_run_id],
     ]
     for (const [role, id] of relationships) {
       if (id) roles.set(id, [...(roles.get(id) ?? []), role])
     }
   }
-  const parentIsPreviousBest = comparison?.parent_run_id &&
-    comparison.parent_run_id === comparison.previous_best_run_id && comparison.comparison
+  const benchmark = run.benchmark
+  const checks = new Map(benchmark?.cases?.map(check => [check.metric, check]))
+  const metrics = new Set([...Object.keys(run.validation_metrics), ...Object.keys(run.test_metrics),
+    ...Object.keys(parent?.validation_metrics.metrics ?? {}), ...checks.keys()])
+  const evaluated = benchmark?.evaluated_suite
+  const suite = benchmark?.suite
+  const outdated = benchmark?.status === 'Outdated'
+
   return <div className="tuning-results">
-    <header>
-      <h3>{label(run.source)} &middot; {short(run.run_id)}</h3>
-      <p>{modelName(run.model_name)} &middot; {run.duration_seconds.toFixed(3)} s</p>
-      <p>Dataset: {datasetName(run)}{run.dataset && <> ({run.dataset.source})</>}</p>
-      <p>Optimization objective: {label(run.primary_metric)}</p>
-      {metric !== run.primary_metric && <p>Comparison metric: {label(metric)}</p>}
+    <header className="run-summary">
+      <div className="run-summary-title">
+        <h3>{label(run.source)} <code title={run.run_id}>{short(run.run_id)}</code></h3>
+        <BenchmarkChip status={benchmark?.status}
+          count={benchmark?.total !== undefined ? `${benchmark.passed}/${benchmark.total}` : undefined}/>
+      </div>
+      <strong title={run.model_name}>{modelName(run.model_name)}</strong>
+      <div className="run-meta">
+        <DisplayChip>Dataset: {datasetName(run)}{run.dataset && ` (${run.dataset.source})`}</DisplayChip>
+        <DisplayChip tone="blue">Objective: {label(run.primary_metric)}</DisplayChip>
+        <DisplayChip>{run.duration_seconds.toFixed(3)} s</DisplayChip>
+        {metric !== run.primary_metric && <DisplayChip>Comparison: {label(metric)}</DisplayChip>}
+      </div>
     </header>
-    <section><h3>Evaluation results</h3>
-      <Table labels={['Metric','Validation','Test']} rows={Object.entries(run.validation_metrics).map(([k,v])=>[label(k),score(v),score(run.test_metrics[k])])}/>
-      {Object.keys(run.benchmarks).length>0 && <Table labels={['Test benchmark','Threshold','Actual','Result']} rows={Object.entries(run.benchmarks).map(([k,v])=>[label(k),score(v.threshold),score(v.actual),v.passed?'Passed':'Failed'])}/>}
+
+    <details className="run-disclosure" key={run.run_id} open={run.source === 'AI_RERUN'}>
+      <summary>Model configuration and hyperparameters</summary>
+      <Parameters params={run.hyperparameters} model={run.validation_entry} run={run} comparison={comparison}/>
+    </details>
+
+    <section className="run-evaluation">
+      <div className="run-summary-title">
+        <h3>Evaluation and benchmarks</h3>
+        {suite && <Button size="xs" variant="outline" className="model-secondary" disabled={busy}
+          onClick={onRetest}>Retest saved validation scores</Button>}
+      </div>
+      {suite && <p className="run-note">{suite.name} · Revision {suite.revision}</p>}
+      {outdated && evaluated && <p className="run-note run-note-warning">
+        Displayed benchmark results are from {evaluated.name}, revision {evaluated.revision}.
+      </p>}
+      {benchmark?.notice && <p role="status" className="run-note">{benchmark.notice}</p>}
+      {benchmark?.error && <p role="status" className="run-note">{benchmark.error}</p>}
+      <div className="tuning-scroll run-table-frame" tabIndex={0} role="region" aria-label="Evaluation and benchmark scores">
+        <table className="run-score-table">
+          <thead><tr>{['Metric', 'Current Test Score', 'Current Validation Score', 'Parent Validation Score',
+            'Difference', 'Outcome', 'Benchmark Target', 'Benchmark Status'].map(title => <th key={title} scope="col">{title}</th>)}</tr></thead>
+          <tbody>{[...metrics].map(key => {
+            const diff = parent?.validation_metrics.metrics[key]
+            const check = checks.get(key)
+            const tone = diff?.outcome === 'Improved' ? 'positive' : diff?.outcome === 'Regressed' ? 'negative' : 'neutral'
+            const arrow = diff?.delta && diff.outcome !== 'Unchanged' ? (diff.delta > 0 ? '↑ ' : '↓ ') : ''
+            const difference = diff ? `${arrow}${diff.delta > 0 ? '+' : ''}${score(diff.delta)}` : '—'
+            return <tr key={key}>
+              <th scope="row">{label(key)}</th>
+              <td title={run.test_metrics[key]?.toString()}>{metricValue(run.test_metrics[key])}</td>
+              <td title={run.validation_metrics[key]?.toString()}><strong>{metricValue(run.validation_metrics[key])}</strong></td>
+              <td title={diff?.before.toString()}>{metricValue(diff?.before)}</td>
+              <td>{diff ? <DisplayChip tone={tone} title={diff.delta.toString()}>{difference}</DisplayChip> : '—'}</td>
+              <td>{diff ? <DisplayChip tone={tone}>{outcomeText(diff.outcome)}</DisplayChip> : '—'}</td>
+              <td>{check ? <DisplayChip>{check.direction === 'max' ? '≥' : '≤'} {check.target}</DisplayChip> : '—'}</td>
+              <td>{check ? <span className="run-benchmark-status" title={check.failure ?? undefined}>
+                {outdated ? <DisplayChip tone="warning">{check.status === 'passed' ? 'Prior Pass' : 'Prior Fail'}</DisplayChip>
+                  : <BenchmarkChip status={check.status === 'passed' ? 'Pass' : 'Fail'}/>}
+              </span> : <BenchmarkChip/>}</td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>
     </section>
-    <PerformanceAssessment run={run}/>
-    {comparison?.comparison && <section>
-      <Delta title={parentIsPreviousBest ? 'Parent Run Validation (also Previous Best)' : 'Parent Run Validation'} diff={comparison.comparison.validation_metrics}/>
-      <details><summary>Parent Run Test Comparison</summary><Delta title="Parent Run Test" diff={comparison.comparison.test_metrics}/></details>
-    </section>}
-    {comparison?.previous_best_validation && !parentIsPreviousBest &&
-      <Delta title="Previous Best Validation" diff={comparison.previous_best_validation} historical/>}
-    {roles.size > 0 && <section>
-      <h3>Experiment lineage</h3>
+
+    {roles.size > 0 && <details className="run-disclosure">
+      <summary>Experiment lineage</summary>
       <ul className="tuning-lineage">
-        {[...roles].map(([id,items])=><li key={id} data-selected={id === run.run_id}>
-          <div className="tuning-lineage-roles">{items.map(role=><span key={role}>{role}</span>)}</div>
-          <div>{id === run.run_id ? <span title={id}>{short(id)}</span> :
-            <button className="run-link" title={id} onClick={()=>open(id)}>{short(id)}</button>}
-            {' / '}{label(metric)} {score(comparison?.lineage_scores?.[id] ?? (id === run.run_id ? run.validation_metrics[metric] : null))}</div>
+        {[...roles].map(([id, items]) => <li key={id} data-selected={id === run.run_id}>
+          <div className="tuning-lineage-roles">{items.map(role => <DisplayChip key={role}>{role}</DisplayChip>)}</div>
+          <div>{id === run.run_id ? <code title={id}>{short(id)}</code> :
+            <button className="run-link" title={id} onClick={() => open(id)}>{short(id)}</button>}
+            {' · '}{label(metric)} {score(comparison?.lineage_scores?.[id] ?? (id === run.run_id ? run.validation_metrics[metric] : null))}</div>
         </li>)}
       </ul>
-    </section>}
+    </details>}
+    {parent && <Delta title="Parent Run Test Comparison" diff={parent.test_metrics}/>}
+    {parent && <details className="run-disclosure">
+      <summary>Parent validation summary</summary>
+      <p>{outcomeText(parent.validation_metrics.classification)}{parentIsPreviousBest && ' · Parent was also the previous best'}</p>
+    </details>}
+    {comparison?.previous_best_validation && !parentIsPreviousBest &&
+      <Delta title="Previous Best Validation" diff={comparison.previous_best_validation} historical/>}
   </div>
 }

@@ -1,13 +1,13 @@
+import type { BenchmarkStatus } from '../automated-testing/api'
+
 export type Params = Record<string, unknown>
 export type Scores = Record<string, number>
 export interface Model {
   id: string; label: string; line?: number; mode: 'automatic' | 'contract' | 'inspect'
+  recipe?: {pipeline?: boolean; steps?: {class: string; params: Params}[]; task?: string; dataset?: {csv?: string; loader?: string}}
   metrics?: Record<string, 'min' | 'max'>; params?: Params; reason?: string
 }
-export interface Analysis {
-  models: Model[]; frameworks: string[]; source_digest: string; unresolved: string[]
-  contract_execution_enabled?: boolean
-}
+export interface Analysis { models: Model[]; frameworks: string[]; source_digest: string; unresolved: string[]; contract_execution_enabled?: boolean }
 export interface Proposal {
   parent_run_id: string; proposal_id: string; resolved_params: Params; reasoning: string; expected_impact: string
   demo_mode?: boolean; provider?: string | null
@@ -18,6 +18,7 @@ export interface Difference {
   metrics: Record<string, { before: number; after: number; delta: number; outcome: string }>
 }
 export interface Comparison {
+  parameter_changes?: Record<string, Changes> | null
   comparison_metric?: string
   lineage_scores?: Record<string, number | null>
   run_id: string; parent_run_id: string | null; baseline_run_id: string; previous_best_run_id: string | null
@@ -25,6 +26,7 @@ export interface Comparison {
   previous_best_validation?: Difference; primary_vs_previous_best?: string
 }
 export interface Row {
+  benchmark?: BenchmarkStatus
   comparison_scope?: string; scope?: string; directions?: Record<string,string>
   dataset?: {name: string; source: string; id: string}; dataset_id?: string; best_metrics?: string[]
   run_id: string; run_code: string; timestamp: string; source: string; model_name: string
@@ -32,7 +34,10 @@ export interface Row {
 }
 export interface Run extends Omit<Row, 'is_best'> {
   source_digest: string; script_source?: string | null; validation_entry?: Model; hyperparameters: Params; test_metrics: Scores
+  parent_run_id?: string | null
+  model_overrides?: Params
+  ai_response?: {resolved_params?: Params; applied_params?: Params} | null
   benchmarks: Record<string, {threshold: number; actual: number; passed: boolean}>
   ai_validation_metrics: Scores | null
 }
-export interface Summary extends Comparison { parameter_changes?: Record<string, Changes> }
+export interface Summary extends Comparison { benchmark?: BenchmarkStatus }

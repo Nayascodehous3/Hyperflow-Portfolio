@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { datasetName, label, modelName, score, short } from './RunResults'
+import { BenchmarkChip, DisplayChip } from './DisplayChip'
 import type { Row } from './types'
 
 const runType = (source: string) => source === 'MANUAL' ? 'BASELINE' : source
@@ -31,10 +32,31 @@ export function HistoryTable({rows,selected,open}: {rows:Row[];selected?:string;
     <label>Dataset<select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">All datasets</option>{options([...datasets.keys()], id => datasets.get(id)!)}</select></label>
     <label>Type<select value={type} onChange={e=>setType(e.target.value)}><option value="">All types</option>{options(rows.map(r=>runType(r.source)),label)}</select></label>
     <label>Rank by<select value={metric} onChange={e=>setMetric(e.target.value)}><option value="">Original objective</option>{options(rows.flatMap(r=>Object.keys(r.validation_metrics)),label)}</select></label></div>
-    <div className="tuning-scroll"><table><thead><tr>{['Run','Model / dataset','Date','Type','Objective','Validation score','Duration','Best in scope'].map(t=><th key={t}>{t}</th>)}</tr></thead>
-    <tbody>{filtered.map(r=>{const rank=metric||r.primary_metric
-      return <tr key={r.run_id} className={selected===r.run_id?'selected-run':''}><td><button className="run-link" aria-current={selected===r.run_id} title={r.run_id} onClick={()=>open(r.run_id, metric || undefined)}>{short(r.run_id)}</button></td>
-        <td>{modelName(r.model_name)}<br/>{datasetName(r)}</td><td>{new Date(r.timestamp).toLocaleString()}</td><td>{label(r.source)}</td><td>{label(r.primary_metric)}</td>
-        <td>{label(rank)} {score(r.validation_metrics[rank])}</td><td>{r.duration_seconds.toFixed(3)} s</td><td>{(r.best_metrics?.includes(rank) ?? r.is_best) ? 'Best '+label(rank) : ''}</td></tr>})}</tbody></table>
-        {!filtered.length && <p>No matching runs.</p>}</div></>
+    <div className="tuning-scroll run-table-frame" tabIndex={0} role="region" aria-label="Saved runs table">
+      <table className="history-table">
+        <thead><tr>{['Run', 'Model / dataset', 'Date', 'Type', 'Objective', 'Validation score', 'Duration',
+          'Benchmark', 'Best in scope'].map(title => <th scope="col" key={title}>{title}</th>)}</tr></thead>
+        <tbody>{filtered.map(row => {
+          const rank = metric || row.primary_metric
+          const isBest = row.best_metrics?.includes(rank) ?? row.is_best
+          const date = new Date(row.timestamp)
+          return <tr key={row.run_id} className={selected === row.run_id ? 'selected-run' : ''}>
+            <th scope="row"><button className="run-link" aria-current={selected === row.run_id || undefined}
+              title={row.run_id} onClick={() => open(row.run_id, metric || undefined)}>{short(row.run_id)}</button></th>
+            <td><strong title={row.model_name}>{modelName(row.model_name)}</strong>
+              <small>{datasetName(row)}</small></td>
+            <td><time dateTime={row.timestamp}>{date.toLocaleDateString()}<small>{date.toLocaleTimeString()}</small></time></td>
+            <td><DisplayChip tone={row.source === 'AI_RERUN' ? 'blue' : 'neutral'}>{label(row.source)}</DisplayChip></td>
+            <td><DisplayChip>{label(row.primary_metric)}</DisplayChip></td>
+            <td><DisplayChip title={label(rank)}>{metric && label(rank) + ' '}{score(row.validation_metrics[rank])}</DisplayChip></td>
+            <td><span className="run-duration">{row.duration_seconds.toFixed(3)} s</span></td>
+            <td><BenchmarkChip status={row.benchmark?.status}
+              count={row.benchmark?.total !== undefined ? `${row.benchmark.passed}/${row.benchmark.total}` : undefined}/></td>
+            <td>{isBest ? <DisplayChip tone="blue">Best {label(rank)}</DisplayChip> : <span className="run-note">&#8212;</span>}</td>
+          </tr>
+        })}</tbody>
+      </table>
+      {!filtered.length && <p className="history-empty">No matching runs.</p>}
+    </div>
+  </>
 }

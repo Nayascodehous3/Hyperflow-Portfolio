@@ -30,6 +30,7 @@ class Baseline(Script):
     metric: str | None = None
     benchmarks: dict[str, float] = Field(default_factory=dict)
     source_digest: str | None = None
+    benchmark_suite_id: str | None = Field(default=None, max_length=128)
 
 
 class Rerun(Baseline):
@@ -48,6 +49,7 @@ class Analysis(BaseModel):
 
 
 class Comparison(BaseModel):
+    parameter_changes: dict | None = None
     comparison_metric: str
     lineage_scores: dict[str, float | None]
     run_id: str
@@ -62,9 +64,9 @@ class Comparison(BaseModel):
 
 
 class Summary(Comparison):
+    benchmark: dict | None = None
     model_name: str
     source: str
-    parameter_changes: dict | None = None
     validation_metrics: dict[str, float] | None = None
     test_metrics: dict[str, float] | None = None
     hyperparameters: dict | None = None
@@ -94,6 +96,8 @@ class Proposal(BaseModel):
     resolved_params: dict
     reasoning: str
     expected_impact: str
+    demo_mode: bool = False
+    provider: str | None = None
 
 
 class Preview(BaseModel):
@@ -102,6 +106,9 @@ class Preview(BaseModel):
 
 
 class ListItem(BaseModel):
+    hyperparameters: dict[str, Any] = Field(default_factory=dict)
+    test_metrics: dict[str, float] = Field(default_factory=dict)
+    benchmark: dict | None = None
     dataset: dict | None = None
     directions: dict[str, str] = Field(default_factory=dict)
     best_metrics: list[str]

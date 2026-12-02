@@ -9,11 +9,19 @@ const EditorPage = lazy(() => import("./features/editor/EditorPage"));
 const ExperimentsPage = lazy(() => import("./features/hyperparameter-tuning/HyperparameterTuningPage"));
 const MetricsPage = lazy(() => import("./features/metrics/MetricsPage"));
 const DebuggingPage = lazy(() => import("./features/debugging/DebuggingPage"));
-const TestingPage = lazy(() => import("./features/testing/TestingPage"));
+const TestingPage = lazy(() => import("./features/automated-testing/AutomatedTestingPage"));
+
+type TuningHandoff = { resumeRunId: string } | { benchmarkSuiteId: string };
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PageKey>(() => new URLSearchParams(window.location.search).has("room") ? "editor" : "overview");
   const [editorFile, setEditorFile] = useState({ filename: "untitled_model.py", code: "" });
+  const [tuningSource, setTuningSource] = useState("");
+  const [tuningHandoff, setTuningHandoff] = useState<TuningHandoff>();
+  function openTuning(handoff: TuningHandoff) {
+    setTuningHandoff(handoff);
+    setCurrentPage("experiments");
+  }
   const [apiOnline, setApiOnline] = useState(false);
 
   useEffect(() => {
@@ -25,10 +33,11 @@ export default function App() {
   const page = {
     overview: <DashboardPage onNavigate={setCurrentPage} onOpenFile={(filename, code) => { setEditorFile({ filename, code }); setCurrentPage("editor"); }} />,
     editor: <EditorPage initialFile={editorFile} />,
-    experiments: <ExperimentsPage />,
+    experiments: <ExperimentsPage source={tuningSource} setSource={setTuningSource}
+      handoff={tuningHandoff} consumeHandoff={() => setTuningHandoff(undefined)} />,
     metrics: <MetricsPage />,
     debugging: <DebuggingPage />,
-    testing: <TestingPage />,
+    testing: <TestingPage onOpenTuning={openTuning} />,
   }[currentPage];
 
   return <DebugCollaborationProvider><AppShell currentPage={currentPage} onNavigate={setCurrentPage} apiOnline={apiOnline}><Suspense fallback={<LoadingState label="Opening workspace…" />}>{page}</Suspense></AppShell></DebugCollaborationProvider>;

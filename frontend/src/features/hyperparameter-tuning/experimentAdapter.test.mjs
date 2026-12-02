@@ -22,6 +22,19 @@ describe("mapModelRun", () => {
     expect(result.benchmarks.accuracy.passed).toBe(true);
   });
 
+  test("maps classifier aliases and keeps regression holdout separate", () => {
+    const result = mapModelRun({
+      run_id: "mixed", model_name: "Model", source: "AI_RERUN",
+      validation_metrics: { accuracy_score: .9, mean_absolute_error: .1 },
+      test_metrics: { accuracy_score: .8, mean_absolute_error: .25, r2_score: -.5 },
+      directions: { mean_absolute_error: "min" },
+    });
+    expect(result.test_metrics).toEqual({accuracy: .8, mean_absolute_error: .25, r2_score: -.5});
+    expect(result.validation_metrics.mean_absolute_error).toBe(.1);
+    expect(result.directions.mean_absolute_error).toBe("min");
+    expect(result.source).toBe("AI_RERUN");
+  });
+
   test("does not present validation scores as holdout test scores", () => {
     const result = mapModelRun({
       run_id: "legacy-1",
