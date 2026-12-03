@@ -21,9 +21,9 @@ The roles below follow the project team plan. Confirm each GitHub username and c
 
 ### 🎥 Project Walkthrough
 
-![Project Demo Walkthrough](assets/demo.gif)
+![HyperFlow demo walkthrough](assets/demo.gif)
 
-**Submission status:** `assets/demo.gif` still needs to be recorded and added. This embed will display it as soon as the real animated walkthrough is committed; a static screenshot or placeholder is not a substitute.
+This animated walkthrough shows the HyperFlow interface and its live project dashboard.
 
 ---
 
