@@ -1,118 +1,171 @@
-# HyperFlow
+# Project Title: HyperFlow — AI-Assisted ML Workflow Optimizer
 
-HyperFlow is a prototype workspace for machine learning development. It combines a React and Chakra UI interface with a FastAPI backend for AI assistance, model experiments and tuning, benchmark tests, collaborative editing and debugging, and performance history.
+HyperFlow is a machine-learning development workspace that brings model analysis, experiment runs, hyperparameter tuning, benchmark checks, AI assistance, collaborative debugging, and performance history into one application. It helps ML teams inspect model code, run supported experiments, compare measured results, and collaborate on issues. The application is a workflow tool; it does not have one fixed project model or a single project-wide score.
 
-## Contents
+## 👥 Team Members & Contributions
 
-- [Features](#features)
-- [Run locally](#run-locally)
-- [Configure AI](#configure-ai)
-- [Run checks](#run-checks)
-- [VS Code extension](#vs-code-extension)
-- [Deployment](#deployment)
-- [Important limitations](#important-limitations)
-- [Project map](#project-map)
+The roles below follow the project team plan. Confirm each GitHub username and contribution with the member before final submission.
 
-## Features
+- **Leah Brown (GitHub username: confirm)** — Frontend and user interface integration.
+- **Taniyah (GitHub username: confirm)** — AI suggestions and provider integration.
+- **Kaitlyn Pearson (GitHub username: `kapea8`)** — Model execution, hyperparameter tuning, and evaluation.
+- **Mikayla (GitHub username: confirm)** — Performance monitoring and dashboard integration.
+- **Anaya Efferson (GitHub username: `Nayascodehous3`)** — Collaborative debugging, issue tracking, and real-time collaboration.
 
-- **AI assistant:** OpenAI or Anthropic suggestions, code completion, and error explanations; mock mode is available for setup.
-- **Model experiments and tuning:** measured scikit-learn experiments, saved run history, LLM hyperparameter proposals, and adaptive search.
-- **Model testing:** analyze supported Python model scripts, define metric thresholds, generate Jest checks, and save benchmark suites.
-- **Collaborative workspace:** shared editor and rooms, presence, invite links, shared debugging issues, code snippets, and discussion.
-- **Performance insights:** experiment scores, configuration comparisons, history, trends, and summaries of saved results.
-- **Static analysis:** Ruff-backed Python checks and runtime issue capture.
+---
 
-The interface uses React, Chakra UI, TypeScript, and Vite. The backend uses Python, FastAPI, SQLite, and WebSockets. Model test suites use Jest as the test runner; the model code and metric calculations run in Python.
+## 🚀 Live Demo
 
-## Run locally
+- **Application URL:** Not deployed yet. Add the public deployment URL here after deployment and verify that it is accessible during the presentation.
+- The repository includes a Render deployment configuration in [`render.yaml`](render.yaml); this configuration alone does not mean a live service has been deployed.
 
-Use macOS, Python 3.11 or later, Node.js 22.12 or later, and npm. From the repository root:
+### 🎥 Project Walkthrough
 
-```sh
+A recorded, animated walkthrough has not been added yet. Add the captured `demo.gif` to the repository root, then embed it here:
+
+```markdown
+![HyperFlow project walkthrough](demo.gif)
+```
+
+Do not treat a placeholder or static screenshot as the required working demo GIF.
+
+---
+
+## 🛠️ Installation & Setup
+
+### Prerequisites
+
+- Python 3.11 or later
+- Node.js 22.12 or later and npm
+- Git
+
+### Local Installation
+
+```bash
+# Clone the repository
+git clone https://github.com/KaylaBro0/hyperflow.git
+cd hyperflow
+
+# Create and install the Python environment
 python3 -m venv backend/.venv
 backend/.venv/bin/python -m pip install -r backend/requirements.txt
 backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt
+
+# Install the frontend dependencies
 npm --prefix frontend ci
 ```
 
-For the complete local LAN demo, run:
+To start the full local demo on macOS:
 
-```sh
+```bash
 bash scripts/run-lan-demo.sh
 ```
 
-The launcher starts the backend and frontend, selects available ports, and prints a Wi-Fi URL. Keep its terminal open while using the app. Devices must be on the same trusted network. Press **Ctrl+C** to stop both services. The script requires a detected macOS LAN interface and the local dependencies above.
+The launcher starts the backend and frontend and prints a local network URL. Keep its terminal open while using HyperFlow. Devices must be on the same trusted network. Press **Ctrl+C** to stop the services.
 
-For separate processes, start the backend from `backend/`:
+To start the services separately, run the backend from one terminal:
 
-```sh
+```bash
 cd backend
 .venv/bin/python -m uvicorn app.main:app --reload --port 8001
 ```
 
-Then in another terminal:
+Then run the frontend from another terminal:
 
-```sh
+```bash
 npm --prefix frontend run dev
 ```
 
-Open the Vite URL shown in the terminal. The default frontend API target is `http://127.0.0.1:8001`; override it with `VITE_API_BASE_URL` in `frontend/.env.local` if needed. Provider keys belong only in the backend environment.
+Open the Vite URL printed by the frontend. The default API address is `http://127.0.0.1:8001`. Provider keys belong in the backend environment only; see [`backend/.env.example`](backend/.env.example). Never commit `.env` files or expose provider keys in frontend configuration.
 
-## Configure AI
+For real OpenAI suggestions, set `AI_MODE=live` and `OPENAI_API_KEY` in the backend environment, then restart FastAPI. `AI_MODE=mock` returns clearly labeled sample responses.
 
-Copy `backend/.env.example` to `backend/.env`. Set `AI_MODE=live` and add `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` to use a live provider. Set `AI_MODE=mock` for clearly labeled mock responses. Restart FastAPI after changing environment values. Never commit `.env` files or put provider keys in frontend settings.
-
-## Run checks
+### Run checks
 
 From the repository root:
 
-```sh
+```bash
 PYTHONPATH=.:backend backend/.venv/bin/python -m pytest tests backend/app/testing -q
 npm --prefix frontend test
 ```
 
-The backend tests cover model, API, collaboration, and analysis paths. The frontend command runs the production TypeScript/Vite build, its Jest test, and browser-like UI/API contract checks. Model benchmark execution also requires Node.js and dependencies in `backend/app/testing`:
+Model benchmark execution also needs the testing package dependencies:
 
-```sh
+```bash
 npm --prefix backend/app/testing ci
 ```
 
-## VS Code extension
+---
 
-The local extension in [`vscode-extension/`](vscode-extension/README.md) launches this repository's existing local app inside a VS Code webview. It is a local development extension, currently macOS-only, and is not published to the Visual Studio Marketplace. Build its VSIX from the repository root with:
+## 📊 Dataset
 
-```sh
-npm --prefix frontend ci
-cd vscode-extension
-npx @vscode/vsce package
-```
+- **Source:** HyperFlow supports datasets declared by supported Python scripts and bundled demonstration examples. Example fixtures are in [`demo_fixtures/`](demo_fixtures/); they use standard scikit-learn datasets and local sample data.
+- **Description:** There is no single project dataset because HyperFlow is a model workflow tool. A dataset’s features, target, and row count depend on the selected experiment.
+- **Data pipeline:** Supply a supported script and, optionally, a UTF-8 CSV file through the model analysis interface. Dataset loading and splitting are configured per experiment; see the fixture documentation for runnable examples.
 
-Generated `.vsix` files are local build artifacts and are not tracked in Git.
+---
 
-## Deployment
+## 🧠 Model Architecture & Training
 
-[`render.yaml`](render.yaml) and [`docs/render-deployment.md`](docs/render-deployment.md) describe a Render deployment. Review service costs and configure secrets in Render before deploying. The public deployment setup keeps custom Python contract execution disabled by default.
+- **Algorithm:** HyperFlow is not one trained model. It analyzes and runs supported user scripts, including scikit-learn models and optional PyTorch or XGBoost examples.
+- **Frameworks:** Python, scikit-learn, and optional PyTorch/XGBoost; the application uses FastAPI for the backend and React, Chakra UI, TypeScript, and Vite for the frontend.
+- **Training process:** Training is defined by the selected model script. HyperFlow can run approved experiments, record measured validation and holdout metrics, compare configurations, and propose hyperparameter changes. There is no single global epoch count, loss function, or trained checkpoint.
+- **Execution note:** Custom model contracts run with the backend user’s permissions and are not sandboxed. Only run code you trust; keep this capability disabled in public deployments.
 
-## Important limitations
+---
 
-- This is a prototype, not a hosted IDE platform. The VS Code extension starts a local app; the LAN launcher is limited to a trusted local network.
-- Custom model contracts execute with the backend user's permissions and are not sandboxed. Keep execution disabled for public deployments; only run code you trust locally.
-- Hyperparameter suggestions are proposals. Results are meaningful only after an actual approved model run.
-- Shared-password deployment access is intended for demos, not individual account security. SQLite and WebSocket state are configured for a single backend instance.
-- PyTorch and XGBoost are optional dependencies. Install `backend/requirements-ml-extras.txt` only when the relevant model scripts need them.
+## 📈 Evaluation & Results
 
-## Project map
+HyperFlow records results per experiment rather than reporting one aggregate score for the application. Run a model to view its measured metrics and history in the app. Do not fill in example values as if they were project results.
+
+| Metric | Training Set | Test / Holdout Set |
+| :--- | :--- | :--- |
+| Accuracy / R² | Per experiment | Per experiment |
+| Precision / F1-score | Per experiment | Per experiment |
+| Loss | Per model, when reported | Per model, when reported |
+
+Charts, confusion matrices, and logs should be captured from an actual run and added under `assets/` before linking them here.
+
+---
+
+## 🧑‍💻 Git Workflow & Guidelines
+
+1. **Branch for changes:** `git switch -c feature/your-feature`.
+2. **Commit regularly:** use clear messages, such as `git commit -m "Add model evaluation checks"`.
+3. **Update before publishing:** `git pull --rebase origin main`.
+4. **Open a pull request:** review changes and checks before merging into `main`.
+
+---
+
+## Project Features
+
+- AI code suggestions and error explanations through configured providers.
+- Model analysis, approved model runs, experiment history, and hyperparameter proposals.
+- Metric benchmarks and generated test suites.
+- Shared workspaces, rooms, presence, invite links, and collaborative debugging.
+- Performance summaries, configuration comparisons, and experiment trends.
+- Ruff-backed static analysis and runtime issue capture.
+
+## Repository Map
 
 | Path | Purpose |
 | --- | --- |
-| `backend/app/ai/` | Provider-backed AI routes and suggestions |
+| `backend/app/ai/` | AI provider routes and suggestions |
 | `backend/app/model/` | Model analysis and evaluation APIs |
 | `backend/app/model_tuning/` | Experiments, tuning, and saved results |
 | `backend/app/testing/` | Benchmark suite APIs and Jest runner |
 | `backend/app/debugging/` | Static analysis and shared issues |
-| `backend/app/live_collaboration/` | Realtime collaborative editing |
+| `backend/app/live_collaboration/` | Real-time collaborative editing |
 | `frontend/src/features/` | React application features |
 | `demo_fixtures/` | Runnable examples and model contract template |
-| `docs/` | API, collaboration, deployment, and workflow documentation |
+| `docs/` | Deployment and workflow documentation |
 | `scripts/run-lan-demo.sh` | Local macOS LAN demo launcher |
-| `vscode-extension/` | Local VS Code extension source and instructions |
+| `vscode-extension/` | Local VS Code extension source |
+
+## Known Limitations
+
+- No public live demo URL or recorded walkthrough GIF is included yet; add both before final submission.
+- The VS Code extension is a local development extension and is not published to the Visual Studio Marketplace.
+- The LAN launcher is for a trusted local network, not public hosting.
+- Shared-password deployment access and SQLite/WebSocket state are intended for a single-backend demo setup.
+- PyTorch and XGBoost are optional; install `backend/requirements-ml-extras.txt` only when needed.
