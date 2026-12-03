@@ -1,5 +1,7 @@
 """Scaled QDA with stronger covariance regularization."""
 
+HYPERFLOW_DISPLAY_NAME = 'QDA · Really good tier'
+
 import json
 
 from sklearn.datasets import load_wine

@@ -1,5 +1,7 @@
 """An intentionally under-trained MLPClassifier without feature scaling."""
 
+HYPERFLOW_DISPLAY_NAME = 'MLPClassifier · Bad tier'
+
 import json
 
 from sklearn.datasets import load_wine
@@ -14,7 +16,7 @@ X_train, X_test, y_train, y_test = train_test_split(
 # Intentionally omit StandardScaler and allow only a few training iterations.
 model = MLPClassifier(
     hidden_layer_sizes=(8,), alpha=0.1, learning_rate_init=0.01,
-    max_iter=5, tol=None, random_state=42,
+    max_iter=5, tol=0.0001, random_state=42,
 )
 model.fit(X_train, y_train)
 y_pred = model.predict(X_test)

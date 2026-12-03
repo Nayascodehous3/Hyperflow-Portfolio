@@ -10,14 +10,18 @@ external dataset download is needed.
 | `sgd/` | SGDClassifier: perfect, good, okay, and bad settings | Wine | scikit-learn |
 | `gradient_boosting/` | Strong and under-trained gradient boosting | Wine | scikit-learn |
 | `mlp/` | MLPClassifier: perfect, good, okay, and bad settings | Wine | scikit-learn |
-| `xgboost/` | XGBoost: perfect, good, okay, and bad settings | Wine | scikit-learn, xgboost |
-| `cnn/` | PyTorch CNN: perfect, good, okay, and bad settings | Digits | scikit-learn, torch |
+| `xgboost/` | XGBoost: well-trained, good, modest, and underfit settings | Wine | scikit-learn, xgboost |
+| `cnn/` | PyTorch CNN: well-trained, good, short-training, and underfit settings | Digits | scikit-learn, torch |
 
-The successful fixtures print JSON with `tier`, `model`, `dataset`, `accuracy`,
-`precision`, `recall`, `f1_score`, and `notes`. Precision, recall, and F1 use
-weighted averaging for multi-class results. The tier names describe example
+Standalone fixture scripts print JSON with `tier`, `model`, `dataset`,
+`accuracy`, `precision`, `recall`, `f1_score`, and `notes`. HyperFlow runs
+measure validation and holdout scores directly. Precision, recall, and F1 use
+weighted averaging for multi-class results. Tier names describe example
 configurations; they do not promise a specific score or score ordering.
 
-Each model folder has its own README with run instructions and any package
-requirements. Install optional libraries only for the fixture families you
-plan to run.
+The overview's Model demo library lists every Python model fixture and lets
+you filter by family or search by tier. Open a script, review the detected
+model, analyze it, and approve a measured evaluation. Custom execution
+contracts run with the backend user's permissions; only enable contract
+execution when you trust the selected code. Each family README lists its
+optional package requirements.

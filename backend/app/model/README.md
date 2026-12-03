@@ -22,10 +22,17 @@ Gradient Boosting experiment execution and adaptive hyperparameter search live h
   one-vs-rest ROC-AUC are recorded for each candidate. Holdout metrics are
   recorded only for the selected candidate. Older rows with holdout-only
   rewards remain visible but are excluded from future bandit decisions.
-- This persisted epsilon-greedy search currently supports only the built-in
-  Gradient Boosting/Wine demo. The `/model` script tuning workflow supports
-  user-selected executable models and asks the LLM for approved changes using
-  validation history; it is a separate workflow, not this bandit.
+- The general `/model` script tuning workflow now also applies an
+  epsilon-greedy feedback policy to comparable saved runs for any supported
+  executable model. It uses validation scores only: exploitation favors the
+  historically strongest configuration, exploration samples a less-tried
+  prior configuration, and the selected policy context plus validation history
+  are passed to the LLM to propose a new adjustment. The next approved run's
+  validation reward is saved and informs later proposals. At cold start the
+  LLM receives measured history and proposes the first candidate. Holdout
+  scores are never used as tuning rewards. Set
+  `HYPERFLOW_TUNING_EXPLORATION_RATE` to a value from 0 to 1; it defaults to
+  0.2.
 - The SQLite history is persisted at `backend/data/experiments.sqlite3` by
   default. Set `HYPERFLOW_EXPERIMENTS_DB` to use a different location.
 - An optional LLM parameter proposal can seed a tuning run. It is recorded and

@@ -18,6 +18,7 @@ export interface Analysis { models: Model[]; frameworks: string[]; source_digest
 export interface Proposal {
   parent_run_id: string; proposal_id: string; resolved_params: Params; reasoning: string; expected_impact: string
   demo_mode?: boolean; provider?: string | null
+  policy_context?: {algorithm: string; epsilon: number; objective: string; direction: 'min'|'max'; strategy: 'cold_start'|'explore'|'exploit'; selected_action?: {mean_validation_reward: number; observations: number; latest_run_code: string} | null; actions?: {mean_validation_reward: number; observations: number; latest_run_code: string}[]}
 }
 export interface Changes { before: unknown; after: unknown }
 export interface Difference {
@@ -44,7 +45,7 @@ export interface Run extends Omit<Row, 'is_best'> {
   dataset_split?: DatasetSplit | null
   parent_run_id?: string | null
   model_overrides?: Params
-  ai_response?: {resolved_params?: Params; applied_params?: Params} | null
+  ai_response?: {resolved_params?: Params; applied_params?: Params; policy_context?: Proposal['policy_context']} | null
   benchmarks: Record<string, {threshold: number; actual: number; passed: boolean}>
   ai_validation_metrics: Scores | null
 }

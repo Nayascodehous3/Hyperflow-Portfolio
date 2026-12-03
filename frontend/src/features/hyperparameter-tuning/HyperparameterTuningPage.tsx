@@ -299,7 +299,7 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
             {selected?.mode === 'contract' && <InlineNotice>
               Custom execution uses the script's prepare_data, create_model, train, and evaluate functions.
               {analysis.contract_execution_enabled === false &&
-                <> Enable <code>HYPERFLOW_TRUST_LOCAL_CONTRACTS=1</code> on the backend for trusted local scripts.</>}
+                <> <strong>Run Model is disabled on this backend.</strong> Restart FastAPI with <code>HYPERFLOW_TRUST_LOCAL_CONTRACTS=1</code> to allow trusted local scripts. The script runs with the backend user's permissions; the worker timeout is not a security sandbox.</>}
             </InlineNotice>}
             {analysis.frameworks.some(name => ['torch', 'xgboost', 'tensorflow'].includes(name)) &&
               <Text className="model-muted">See <code>backend/requirements-ml-extras.txt</code> for optional model dependencies. TensorFlow is installed separately.</Text>}
@@ -326,6 +326,12 @@ export default function HyperparameterTuningPage({source, setSource, handoff, co
                 {proposal && run && <><h3>Proposed changes</h3>
             {proposal.demo_mode && <InlineNotice>AI provider unavailable. Configure an API key on the backend to receive measured-run-specific recommendations.</InlineNotice>}
             {proposal.provider && <Text className="model-muted">Recommendation provider: {proposal.provider}</Text>}
+            {proposal.policy_context && <InlineNotice>
+              Adaptive feedback: epsilon-greedy {proposal.policy_context.strategy} on {label(proposal.policy_context.objective)} validation scores
+              {' '}({Math.round(proposal.policy_context.epsilon * 100)}% exploration rate; holdout scores are excluded).
+              {proposal.policy_context.selected_action && <> Historical action {proposal.policy_context.selected_action.latest_run_code} averaged {proposal.policy_context.selected_action.mean_validation_reward.toFixed(4)} validation reward across {proposal.policy_context.selected_action.observations} run(s).</>}
+              {proposal.policy_context.strategy === 'cold_start' && <> No comparable tuning history exists yet; this first measured run will seed the feedback loop.</>}
+            </InlineNotice>}
             {Object.keys(proposal.resolved_params).length ? <ParameterChanges proposed changes={Object.fromEntries(Object.entries(proposal.resolved_params).map(([k,v]) => [k,{before:run.hyperparameters[k],after:v}]))}/>
               : <Text>No eligible parameter changes were proposed.</Text>}
             <h3>Reasoning</h3><Text>{proposal.reasoning}</Text><h3>Expected impact</h3><Text>{proposal.expected_impact}</Text>

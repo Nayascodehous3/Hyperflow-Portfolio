@@ -1,5 +1,7 @@
 """A carefully trained, scaled SGDClassifier baseline."""
 
+HYPERFLOW_DISPLAY_NAME = 'SGDClassifier · Perfect tier'
+
 import json
 
 from sklearn.datasets import load_wine

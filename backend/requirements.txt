@@ -9,3 +9,4 @@ numpy
 pandas
 joblib
 httpx
+python-dotenv>=1.0

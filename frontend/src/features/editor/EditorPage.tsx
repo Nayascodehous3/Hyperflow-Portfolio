@@ -9,6 +9,7 @@ import { useDebugCollaboration } from "../../debugCollaboration";
 import { createLiveRoom, LiveCollaborationError } from "../live-collaboration/api";
 import { LiveCollaborationProvider, type LiveConnectionState } from "../live-collaboration/collaborationProvider";
 import "../live-collaboration/liveCollaboration.css";
+import digitsCnnContract from "../../../../demo_fixtures/cnn/05_hyperflow_contract_cnn.py?raw";
 
 import SmartCodeEditor from "./SmartCodeEditor";
 import "../ai-assistant/assistant.css";
@@ -234,7 +235,10 @@ export default function EditorPage({ initialFile }: { initialFile: { filename: s
     url.searchParams.set("room", roomId);
     try {
       await navigator.clipboard.writeText(url.toString());
-      setNotice("Room invite link copied. Share it with teammates you trust.");
+      const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+      setNotice(isLoopback
+        ? "Room invite copied. This localhost link only works on this computer. For teammates on the same Wi-Fi, run scripts/run-lan-demo.sh and share its LAN URL."
+        : "Room invite link copied. Share it with teammates you trust.");
     } catch {
       setFailure("Could not copy automatically. Copy the invite URL from your browser address bar.");
     }
@@ -294,6 +298,17 @@ export default function EditorPage({ initialFile }: { initialFile: { filename: s
     } catch {
       setFailure("Could not read that file. Try saving it as UTF-8 Python text.");
     }
+  }
+
+  function loadDigitsCnnContract() {
+    if (code.trim() && !window.confirm("Replace the current editor code with the runnable Digits CNN contract example? You can undo this in the editor.")) return;
+    replaceEditorCode(digitsCnnContract);
+    setFilename("05_hyperflow_contract_cnn.py");
+    setEvaluationAnalysis(null);
+    setSelectedEvaluationModelId("");
+    setEvaluation(null);
+    setNotice("Loaded the runnable Digits CNN contract. Click Analyze model for evaluation, then approve the run to measure its scores.");
+    setEvaluationError("");
   }
 
   function changeAssistantMode(event: ChangeEvent<HTMLSelectElement>) {
@@ -445,13 +460,13 @@ export default function EditorPage({ initialFile }: { initialFile: { filename: s
         file: liveSession ? "shared_model.py" : filename,
         ...(diagnostic.line ? { line: diagnostic.line } : {}),
       });
-      const notified = publish("issue.diagnostic_shared", issue.id);
+      publish("issue.diagnostic_shared", issue.id);
       setSharedFindings((current) => new Set(current).add(findingKey));
       let snippetWarning = "";
       if (code.trim()) {
         try {
           await addIssueSnippet(issue.id, {
-            author: "Member 4",
+            author: displayName.trim() || "Project member",
             language: "python",
             filename: liveSession ? "shared_model.py" : filename,
             content: code,
@@ -461,9 +476,9 @@ export default function EditorPage({ initialFile }: { initialFile: { filename: s
           snippetWarning = ` The issue was saved, but the backend did not attach the code snippet: ${cause instanceof Error ? cause.message : "snippet rejected"}`;
         }
       }
-      setShareNotice(notified
-        ? `Shared ${diagnostic.code} with the debugging room${code.trim() && !snippetWarning ? " and attached the current code" : "."}${snippetWarning}`
-        : `Saved ${diagnostic.code} to shared issues. Live updates are reconnecting; teammates may need to refresh.${snippetWarning}`);
+      setShareNotice(
+        `Shared ${diagnostic.code} with Collaborative Debugging${code.trim() && !snippetWarning ? " and attached the current editor code" : "."}${snippetWarning}`,
+      );
     } catch (cause) {
       setFailure(cause instanceof Error ? cause.message : "Could not share this Ruff finding.");
     } finally {
@@ -488,6 +503,11 @@ export default function EditorPage({ initialFile }: { initialFile: { filename: s
               : "Ruff clean · syntax looks good";
   const evaluationCandidates = evaluationAnalysis?.models.filter((model) => model.mode === "automatic" || model.mode === "contract") ?? [];
   const selectedEvaluationModel = evaluationCandidates.find((model) => model.id === selectedEvaluationModelId);
+  const isUncontractedTorchClass = Boolean(evaluationAnalysis && !evaluationCandidates.length
+    && /(?:^|\n)\s*(?:import torch|from torch\b)/m.test(code)
+    && /\bclass\s+[A-Za-z_]\w*/.test(code));
+  const isDigitsCnnScript = isUncontractedTorchClass && /\bload_digits\b/.test(code)
+    && /\b(?:CNNClassifier|Conv2d)\b/.test(code);
   const renderMetrics = (title: string, metrics?: Record<string, number>) => <section className="evaluation-score-group">
     <strong>{title}</strong>
     {metrics && Object.keys(metrics).length
@@ -528,7 +548,7 @@ export default function EditorPage({ initialFile }: { initialFile: { filename: s
           {selectedEvaluationModel && <div className="evaluation-detected-model"><strong>{selectedEvaluationModel.label}</strong><span>Dataset: {selectedEvaluationModel.dataset_name || "not identified"}{selectedEvaluationModel.dataset_source ? ` · ${selectedEvaluationModel.dataset_source}` : ""}</span><span>Evaluation metrics: {Object.keys(selectedEvaluationModel.metrics ?? {}).join(", ") || "none declared"}</span></div>}
           {selectedEvaluationModel?.mode === "contract" && <div className="evaluation-execution-warning"><strong>Custom script execution</strong><span>Approving runs this Python contract on the backend machine with its user permissions. Only approve code you trust. The worker timeout is not a security sandbox.</span>{!evaluationAnalysis.contract_execution_enabled && <small>Contract execution is disabled. Restart the backend with HYPERFLOW_TRUST_LOCAL_CONTRACTS=1, then analyze again.</small>}</div>}
           <Button type="button" loading={evaluationOperation === "run"} loadingText="Running model…" disabled={evaluationBusy || !selectedEvaluationModel || (selectedEvaluationModel.mode === "contract" && !evaluationAnalysis.contract_execution_enabled)} className="evaluation-submit-button" onClick={() => void approveAndRunEvaluation()}>Approve and run model</Button>
-        </> : <div className="evaluation-execution-warning"><strong>No executable model was detected</strong>{evaluationAnalysis.models.map((model) => <span key={model.id}>{model.label}: {model.reason || `script mode is ${model.mode}`}</span>)}<span>Use a supported scikit-learn setup or provide HyperFlow’s HYPERFLOW metadata and prepare_data, create_model, train, and evaluate contract.</span></div>}
+        </> : <div className="evaluation-execution-warning"><strong>No executable model was detected</strong>{evaluationAnalysis.models.map((model) => <span key={model.id}>{model.label}: {model.reason || `script mode is ${model.mode}`}</span>)}{isUncontractedTorchClass ? <><span>This is a standalone PyTorch script. HyperFlow needs a model contract to control data splitting, training, and separate validation and holdout scoring; it cannot safely infer those steps from arbitrary script code.</span>{isDigitsCnnScript && <><span>Load the included Digits CNN contract directly into the editor, then analyze and run it. This replaces the current code after confirmation.</span><Button type="button" variant="outline" onClick={loadDigitsCnnContract}>Load runnable Digits CNN contract</Button></>}</> : <span>Use a supported scikit-learn setup or provide HyperFlow’s HYPERFLOW metadata and prepare_data, create_model, train, and evaluate contract.</span>}</div>}
       </div>}
       {evaluation && <div className="evaluation-result" aria-live="polite">
         <div className="evaluation-result-heading"><div><strong>{evaluation.model_name}</strong><span>{selectedEvaluationModel?.dataset_name || "Dataset from script"} · Completed</span></div><b>Measured run</b></div>

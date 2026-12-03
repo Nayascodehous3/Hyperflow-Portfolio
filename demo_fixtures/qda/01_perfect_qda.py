@@ -1,5 +1,7 @@
 """Clean QDA baseline; the tier name does not guarantee a perfect score."""
 
+HYPERFLOW_DISPLAY_NAME = 'QDA · Perfect tier'
+
 import json
 
 from sklearn.datasets import load_wine

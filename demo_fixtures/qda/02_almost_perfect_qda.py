@@ -1,5 +1,7 @@
 """QDA baseline without feature scaling."""
 
+HYPERFLOW_DISPLAY_NAME = 'QDA · Almost perfect tier'
+
 import json
 
 from sklearn.datasets import load_wine

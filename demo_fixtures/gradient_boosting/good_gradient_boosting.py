@@ -1,5 +1,7 @@
 """A well-tuned GradientBoostingClassifier baseline for the Wine dataset."""
 
+HYPERFLOW_DISPLAY_NAME = 'Gradient Boosting · Good tier'
+
 import json
 
 from sklearn.datasets import load_wine

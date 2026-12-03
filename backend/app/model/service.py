@@ -160,7 +160,7 @@ def summarize(result):
     return summary
 
 
-def dispatch(req, root, db=None, provider=None):
+def dispatch(req, root, db=None, provider=None, progress=None):
     root = Path(root).resolve()
     action = req["action"]
     if action in ("recommend", "history"):
@@ -180,7 +180,8 @@ def dispatch(req, root, db=None, provider=None):
         result = {"proposal_id": uuid.uuid4().hex, "parent_run_id": parent["run_id"], "source_run_ids": ids,
                   "recommended_params": raw["recommended_params"], "resolved_params": fixed,
                   "reasoning": raw["reasoning"], "expected_impact": raw["expected_impact"],
-                  "demo_mode": raw.get("demo_mode", False), "provider": raw.get("provider")}
+                  "demo_mode": raw.get("demo_mode", False), "provider": raw.get("provider"),
+                  "policy_context": payload["policy_context"]}
         store.save_proposal(result)
         return result
 
@@ -190,6 +191,8 @@ def dispatch(req, root, db=None, provider=None):
     source = path.read_text(encoding="utf-8-sig") if path else req["source"]
     if not isinstance(source, str) or len(source.encode()) > 1048576:
         raise ValueError("Supply up to 1 MiB of Python source.")
+    if progress and action in ("baseline", "evaluate"):
+        progress({"phase": "Analyzing model script"})
     report = analyze(source)
     for i, entry in enumerate(report["models"]):
         try:
@@ -210,6 +213,9 @@ def dispatch(req, root, db=None, provider=None):
     if len(choices) != 1:
         raise ValueError("Select exactly one executable model_id from analyze; unresolved scripts require a contract.")
     entry = choices[0]
+    if progress and not preview_split:
+        progress({"phase": "Preparing dataset and evaluation splits",
+                  "model_name": entry["label"]})
     override = req.get("split_override")
     if override is not None:
         override = DatasetSplit.model_validate(override).model_dump()
@@ -275,6 +281,9 @@ def dispatch(req, root, db=None, provider=None):
         else:
             hooks = automatic_hooks(entry, root, uploaded, override)
             data = hooks.prepare_data()
+        if progress and not preview_split:
+            progress({"phase": "Dataset ready; preparing model training",
+                      "model_name": entry["label"], "dataset_name": info["name"] if info else None})
         split_metadata = data.get("dataset_split") if entry["mode"] == "automatic" else {"source": "contract"}
         prepared, evaluation_scope = identify(entry, data, digest(source))
         info = info or script_dataset(entry, data.get("content_id", prepared))
@@ -316,9 +325,19 @@ def dispatch(req, root, db=None, provider=None):
         params = active if entry["mode"] == "contract" else applied
         started = time.monotonic()
         ai_scores, evaluate = with_ai_scores(hooks, entry)
+        if progress:
+            progress({"phase": "Training model and scoring validation split"})
         val = measure(hooks, entry, data, params, "train", "validation")
+        if progress:
+            progress({"phase": "Validation scores measured; refitting for holdout",
+                      "validation_metrics": val})
         hooks.evaluate = evaluate
+        if progress:
+            progress({"phase": "Refitting model and scoring holdout split"})
         test = measure(hooks, entry, data, params, "refit", "test")
+        if progress:
+            progress({"phase": "Holdout scores measured; saving run",
+                      "test_metrics": test})
         if proposal:
             proposal = {**proposal, "applied_params": overrides}
         rid = uuid.uuid4().hex
@@ -340,4 +359,9 @@ def dispatch(req, root, db=None, provider=None):
         record["benchmark_identity"] = benchmark_identity(entry, benchmark_dataset, digest(source))
         record["dataset_split"] = split_metadata
         record["script_source"] = source
-        return view(store, store.save(record, blob))
+        result = view(store, store.save(record, blob))
+        if progress:
+            progress({"phase": "Training run complete",
+                      "validation_metrics": val, "test_metrics": test,
+                      "model_name": entry["label"], "dataset_name": info["name"] if info else None})
+        return result

@@ -1,0 +1,76 @@
+.live-training-panel {
+  margin: 0 0 20px;
+  padding: 17px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+
+.live-training-heading,
+.live-training-run-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.live-training-heading h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.live-training-heading > div > p:last-child,
+.live-training-phase,
+.live-training-note {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.live-training-heading .eyebrow { margin-bottom: 5px; }
+
+.live-training-status,
+.live-training-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.live-training-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ac495;
+}
+
+.live-training-status.reconnecting i { background: #dfad55; }
+.live-training-empty { margin-top: 14px; padding: 12px; border-radius: 6px; background: #ffffff06; color: var(--muted); font-size: 10px; }
+.live-training-list { display: grid; gap: 9px; margin-top: 14px; }
+.live-training-run { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #ffffff04; }
+.live-training-run-heading { align-items: center; color: var(--ink); font-size: 10px; }
+.live-training-run-heading > div > span,
+.live-training-phase span { color: var(--muted); font-weight: 400; }
+.live-training-tag.running { color: #f0c777; border-color: #8a6839; }
+.live-training-tag.completed { color: #91dfbc; border-color: #376c59; }
+.live-training-tag.failed { color: #ffaaaa; border-color: #87464c; }
+.live-training-progress { height: 5px; overflow: hidden; margin-top: 9px; border-radius: 999px; background: #ffffff12; }
+.live-training-progress span { display: block; width: 28%; height: 100%; border-radius: inherit; background: var(--blue); animation: live-training-sweep 1.4s ease-in-out infinite alternate; }
+@keyframes live-training-sweep { from { transform: translateX(0); } to { transform: translateX(250%); } }
+.live-training-metrics { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 10px; }
+.live-training-metrics > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 11px; color: var(--muted); font-size: 9px; }
+.live-training-metrics small { width: 100%; color: var(--ink); font-size: 9px; font-weight: 650; }
+.live-training-metrics b { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 680px) {
+  .live-training-heading { flex-direction: column; }
+  .live-training-run-heading { align-items: flex-start; }
+}

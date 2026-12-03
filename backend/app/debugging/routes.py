@@ -24,6 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
+from app.demo_auth import websocket_session_is_valid
 
 from .ai_explanation import (
     AIExplanationError,
@@ -1060,7 +1061,7 @@ def create_issue_comment(
     return CommentResponse.model_validate(comment.__dict__)
 
 
-@router.get("/{issue_id}/comments", response_model=list[CommentResponse])
+@router.get("/{issue_id}/comments", response_model=CommentListResponse)
 def list_issue_comments(
     issue_id: str,
     store: Annotated[IssueStore, Depends(get_issue_store)],
@@ -1069,14 +1070,16 @@ def list_issue_comments(
         if store.get_issue(issue_id) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found.")
         comments = store.list_comments(issue_id)
-        return [
-            CommentResponse.model_validate({
-                **comment.__dict__,
-                "body": _sanitize_diagnostic_text(comment.body),
-                "author": _sanitize_diagnostic_text(comment.author),
-            })
-            for comment in comments
-        ]
+        return CommentListResponse(
+            comments=[
+                CommentResponse.model_validate({
+                    **comment.__dict__,
+                    "body": _sanitize_diagnostic_text(comment.body),
+                    "author": _sanitize_diagnostic_text(comment.author),
+                })
+                for comment in comments
+            ]
+        )
     except HTTPException:
         raise
     except Exception as error:
@@ -1276,6 +1279,9 @@ async def _serve_subscription(
     *,
     issue_id: str | None = None,
 ) -> None:
+    if not websocket_session_is_valid(websocket):
+        await websocket.close(code=1008, reason="Demo sign-in required")
+        return
     if not manager.is_origin_allowed(websocket.headers.get("origin")):
         await websocket.close(code=1008, reason="Origin is not allowed.")
         return

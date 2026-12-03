@@ -74,8 +74,21 @@ def contract_metadata(tree):
                 raise ValueError("Contract parameter and metric names must be nonempty strings.")
             if HOOKS - functions:
                 raise ValueError("Missing contract functions: " + ", ".join(sorted(HOOKS - functions)))
-            return {"id": "contract", "label": "Script execution contract", "line": n.lineno,
-                    "params": literal(meta["params"]), "metrics": metrics, "mode": "contract"}
+            return {"id": "contract", "label": meta.get("model_name") or "Script execution contract",
+                    "dataset_name": meta.get("dataset_name"), "dataset_source": meta.get("dataset_source"),
+                    "line": n.lineno, "params": literal(meta["params"]), "metrics": metrics, "mode": "contract"}
+    return None
+
+
+def demo_display_name(tree):
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if any(isinstance(target, ast.Name) and target.id == "HYPERFLOW_DISPLAY_NAME" for target in targets):
+            try:
+                value = ast.literal_eval(node.value)
+            except (ValueError, TypeError):
+                return None
+            return value if isinstance(value, str) and value.strip() else None
     return None
 
 
@@ -283,6 +296,7 @@ def recipe(fit, analysis):
 def analyze(source):
     tree = ast.parse(source)
     contract = contract_metadata(tree)
+    display_name = demo_display_name(tree)
     a = Analysis()
     for node in tree.body:
         try:
@@ -310,7 +324,14 @@ def analyze(source):
                  "variable": next((k for k,v in a.env.items() if v is model), None)}
         try:
             spec = recipe(fit, a)
-            entry.update(label=spec["steps"][-1]["class"], recipe=spec,
+            dataset = spec["dataset"]
+            if "loader" in dataset:
+                dataset_name = dataset["loader"].rsplit(".", 1)[-1].removeprefix("load_").replace("_", " ").title()
+                dataset_source = "sklearn"
+            else:
+                dataset_name, dataset_source = "CSV", "local upload"
+            entry.update(label=display_name or spec["steps"][-1]["class"], recipe=spec,
+                         dataset_name=dataset_name, dataset_source=dataset_source,
                          metrics={k: SCORES[k] for k in spec["metrics"]},
                          mode="inspect" if a.problems else "automatic")
         except (ValueError, TypeError, AttributeError) as exc:

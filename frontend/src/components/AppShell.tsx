@@ -1,16 +1,16 @@
-import { Button } from "@chakra-ui/react";
+import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { Sidebar, type PageKey } from "./Sidebar";
+export type { PageKey } from "./Sidebar";
 
-export type PageKey = "overview" | "editor" | "experiments" | "metrics" | "debugging" | "testing";
-
-const navigation: { key: PageKey; label: string; icon: string; group: string }[] = [
-  { key: "overview", label: "Overview", icon: "⌂", group: "WORKSPACE" },
-  { key: "editor", label: "AI Assistant", icon: "‹›", group: "WORKSPACE" },
-  { key: "experiments", label: "Hyperparameter Tuning", icon: "◈", group: "MODEL LAB" },
-  { key: "testing", label: "Model Testing", icon: "✓", group: "MODEL LAB" },
-  { key: "debugging", label: "Collaborative Debugging", icon: "◎", group: "TEAM" },
-  { key: "metrics", label: "Performance Insights", icon: "⌁", group: "TEAM" },
-];
+const pageLabels: Record<PageKey, string> = {
+  overview: "Overview",
+  editor: "AI Assistant",
+  experiments: "Hyperparameter Tuning",
+  testing: "Model Testing",
+  debugging: "Collaborative Debugging",
+  metrics: "Performance Insights",
+};
 
 interface Props {
   currentPage: PageKey;
@@ -20,42 +20,35 @@ interface Props {
 }
 
 export default function AppShell({ currentPage, onNavigate, apiOnline, children }: Props) {
-  const groups = [...new Set(navigation.map((item) => item.group))];
+  const main = useRef<HTMLElement>(null);
+  const previousPage = useRef(currentPage);
+
+  useEffect(() => {
+    const heading = main.current?.querySelector("h1");
+    document.title = `${pageLabels[currentPage]} · HyperFlow`;
+    if (previousPage.current !== currentPage) {
+      heading?.focus();
+      previousPage.current = currentPage;
+    }
+  }, [currentPage]);
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <a className="brand" href="#home" onClick={(event) => { event.preventDefault(); onNavigate("overview"); }}>
-          <span className="brand-icon">H</span><span>hyperflow</span><span className="brand-beta">BETA</span>
-        </a>
-        <div className="workspace-switcher"><span className="workspace-avatar">HF</span><span><strong>HyperFlow Group 1</strong><small>Team workspace</small></span><span className="chevron">⌄</span></div>
-        <nav aria-label="Main navigation">
-          {groups.map((group) => (
-            <div className="nav-group" key={group}>
-              <p>{group}</p>
-              {navigation.filter((item) => item.group === group).map((item) => (
-                <Button
-                  key={item.key}
-                  variant="ghost"
-                  className={`nav-link ${currentPage === item.key ? "selected" : ""}`}
-                  onClick={() => onNavigate(item.key)}
-                  aria-current={currentPage === item.key ? "page" : undefined}
-                >
-                  <span className="nav-icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>
-                </Button>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-spacer" />
-        <div className={`api-status ${apiOnline ? "online" : "offline"}`}><span className="status-dot" /><span>{apiOnline ? "Backend connected" : "Backend not connected"}</span></div>
-        <div className="profile"><span className="profile-avatar">MB</span><span><strong>Mikayla Brown</strong><small>Project member</small></span><Button variant="ghost" size="sm" aria-label="Open profile menu">···</Button></div>
-      </aside>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <Sidebar currentPage={currentPage} onNavigate={onNavigate} apiOnline={apiOnline} />
       <div className="main-area">
         <header className="topbar">
-          <div className="breadcrumb"><span>HyperFlow</span><b>/</b><strong>{navigation.find((item) => item.key === currentPage)?.label}</strong></div>
-          <div className="topbar-right"><span className="workspace-pill">Team workspace</span><span className="topbar-avatar">MB</span></div>
+          <div className="breadcrumb" aria-label="Breadcrumb">
+            <span>HyperFlow</span><b aria-hidden="true">/</b><strong>{pageLabels[currentPage]}</strong>
+          </div>
+          <div className="topbar-right">
+            <span className="workspace-pill">Team workspace</span>
+            <span className="topbar-avatar" aria-label="Mikayla Brown">MB</span>
+          </div>
         </header>
-        <main className="page-content">{children}</main>
+        <main className="page-content" id="main-content" ref={main} tabIndex={-1}>
+          {children}
+        </main>
       </div>
     </div>
   );

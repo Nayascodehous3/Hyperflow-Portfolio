@@ -1,4 +1,5 @@
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+import { authorizedFetch, demoSocketProtocols } from "../../demoAuth";
 
 export class LiveCollaborationError extends Error {
   constructor(message: string) {
@@ -10,7 +11,7 @@ export class LiveCollaborationError extends Error {
 export async function createLiveRoom(): Promise<string> {
   let response: Response;
   try {
-    response = await fetch(`${apiBase}/api/live-collaboration/rooms`, {
+    response = await authorizedFetch(`${apiBase}/api/live-collaboration/rooms`, {
       method: "POST",
       headers: { Accept: "application/json" },
     });
@@ -33,3 +34,5 @@ export function liveRoomWebSocketUrl(roomId: string): string {
   url.search = "";
   return url.toString();
 }
+
+export function liveRoomSocketProtocols(): string[] | undefined { return demoSocketProtocols(); }

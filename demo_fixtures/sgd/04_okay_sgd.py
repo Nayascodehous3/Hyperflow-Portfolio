@@ -1,5 +1,7 @@
 """A limited-training SGDClassifier run for comparison."""
 
+HYPERFLOW_DISPLAY_NAME = 'SGDClassifier · Okay tier'
+
 import json
 
 from sklearn.datasets import load_wine

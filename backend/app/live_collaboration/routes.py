@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass, field
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from app.demo_auth import websocket_session_is_valid
 
 from .store import LiveRoomStore, RoomLimitError, RoomNotFoundError
 
@@ -20,7 +21,11 @@ ROOM_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 MAX_MESSAGE_BYTES = 384 * 1024
 MAX_UPDATE_BYTES = 256 * 1024
 MAX_EVENTS_PER_MINUTE = 1_800
-LOCAL_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
+LOCAL_ORIGINS = {
+    f"http://{host}:{port}"
+    for host in ("localhost", "127.0.0.1")
+    for port in (5173, 5177, 5178, 5182)
+}
 store = LiveRoomStore()
 
 
@@ -83,6 +88,9 @@ def create_room():
 
 @websocket_router.websocket("/{room_id}")
 async def collaborative_room(websocket: WebSocket, room_id: str) -> None:
+    if not websocket_session_is_valid(websocket):
+        await websocket.close(code=1008, reason="Demo sign-in required")
+        return
     origin = websocket.headers.get("origin", "").rstrip("/")
     if origin not in _allowed_origins() or not ROOM_ID_PATTERN.fullmatch(room_id):
         await websocket.close(code=1008)
@@ -93,7 +101,8 @@ async def collaborative_room(websocket: WebSocket, room_id: str) -> None:
         return
 
     room = await _get_room(room_id)
-    await websocket.accept()
+    protocols = websocket.scope.get("subprotocols", [])
+    await websocket.accept(subprotocol="hyperflow-demo" if "hyperflow-demo" in protocols else None)
     try:
         async with room.lock:
             updates = await asyncio.to_thread(store.get_updates, room_id)
@@ -109,7 +118,7 @@ async def collaborative_room(websocket: WebSocket, room_id: str) -> None:
             })
         for update in awareness_updates:
             await websocket.send_json({"type": "awareness.update", "update": update})
-        await websocket.send_json({"type": "room.ready"})
+        await websocket.send_json({"type": "room.ready", "connected_count": connected_count})
         await _broadcast(room, {"type": "presence.changed", "connected_count": connected_count})
 
         minute_started = time.monotonic()

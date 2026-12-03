@@ -88,3 +88,17 @@ export interface OptimizationResult {
 }
 
 export type ResourceStatus = "loading" | "ready" | "error";
+
+export interface TrainingActivityRun {
+  id: string;
+  status: "running" | "completed" | "failed" | string;
+  phase: string;
+  model_name: string;
+  dataset_name?: string | null;
+  started_at: string;
+  updated_at: string;
+  run_id?: string | null;
+  validation_metrics: ModelMetrics;
+  test_metrics: ModelMetrics;
+  duration_seconds?: number | null;
+}

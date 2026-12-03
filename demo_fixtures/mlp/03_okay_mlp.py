@@ -1,5 +1,7 @@
 """A limited-training MLPClassifier setup for comparison."""
 
+HYPERFLOW_DISPLAY_NAME = 'MLPClassifier · Okay tier'
+
 import json
 
 from sklearn.datasets import load_wine

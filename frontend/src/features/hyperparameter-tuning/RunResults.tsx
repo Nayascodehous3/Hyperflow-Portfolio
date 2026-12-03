@@ -128,6 +128,11 @@ export function RunResults({run, comparison, open, onRetest, busy}: {
       </div>
     </header>
 
+    {run.ai_response?.policy_context && <p className="run-note">
+      Adaptive feedback used {run.ai_response.policy_context.algorithm.replaceAll('_', ' ')} ({run.ai_response.policy_context.strategy})
+      on validation {label(run.ai_response.policy_context.objective)}. Its reward history excludes holdout scores.
+    </p>}
+
     <section className="dataset-split" aria-label="Saved dataset split">
       <h3>Dataset Split</h3>
       {run.dataset_split?.source === 'script' && <p className="run-note">Script-defined split</p>}

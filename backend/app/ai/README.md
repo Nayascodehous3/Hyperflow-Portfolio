@@ -14,7 +14,9 @@ Build a reusable server-side AI service for code suggestions and error explanati
 ## OpenAI setup and personalization
 
 For live OpenAI suggestions and inline completions, set `OPENAI_API_KEY` in the
-environment that launches FastAPI, then restart the backend. OpenAI requests use
+environment that launches FastAPI, then restart the backend. Code suggestions
+use a bounded 60-second provider timeout; inline completions use the SDK default.
+OpenAI requests use
 the Responses API and default to `gpt-6.2-sol`; set `OPENAI_MODEL` to override
 the model without changing code. Never put the key in a `VITE_*` variable or
 frontend file.

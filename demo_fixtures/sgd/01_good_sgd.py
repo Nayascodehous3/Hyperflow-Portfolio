@@ -1,5 +1,7 @@
 """A scaled SGDClassifier setup with a different loss and regularization."""
 
+HYPERFLOW_DISPLAY_NAME = 'SGDClassifier · Good tier'
+
 import json
 
 from sklearn.datasets import load_wine

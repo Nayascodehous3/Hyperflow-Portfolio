@@ -1,5 +1,7 @@
 """A scaled MLPClassifier setup with a smaller network."""
 
+HYPERFLOW_DISPLAY_NAME = 'MLPClassifier · Good tier'
+
 import json
 
 from sklearn.datasets import load_wine

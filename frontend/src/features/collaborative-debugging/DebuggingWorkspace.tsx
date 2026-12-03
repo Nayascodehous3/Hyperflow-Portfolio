@@ -24,12 +24,12 @@ import {
 } from "@/features/debugging/types";
 import type {
   AIExplanation,
-  ApprovedRuntimeAnalysisFile,
   ApprovedStaticAnalysisFile,
   CodeSnippet,
   ConnectionState,
   DebuggingIssue,
   IssueStatus,
+  IssueCreateRequest,
   IssueSummary,
   TeamComment,
 } from "@/features/debugging/types";
@@ -46,28 +46,13 @@ const STATIC_FILES: readonly ApprovedStaticAnalysisFile[] = [
   "demo_fixtures/sample_debug_clean.py",
   "demo_fixtures/sample_debug_error.py",
 ];
-const RUNTIME_FILES: readonly ApprovedRuntimeAnalysisFile[] = [
-  ...STATIC_FILES,
-  "demo_fixtures/qda/01_perfect_qda.py",
-  "demo_fixtures/qda/02_almost_perfect_qda.py",
-  "demo_fixtures/qda/03_really_good_qda.py",
-  "demo_fixtures/qda/04_good_qda.py",
-  "demo_fixtures/qda/05_okay_qda.py",
-  "demo_fixtures/qda/06_bad_qda.py",
-  "demo_fixtures/qda/07_horrible_qda.py",
-  "demo_fixtures/sgd/01_good_sgd.py",
-  "demo_fixtures/sgd/02_perfect_sgd.py",
-  "demo_fixtures/sgd/03_bad_sgd.py",
-  "demo_fixtures/sgd/04_okay_sgd.py",
-];
 const CODE_LANGUAGES = ["python", "javascript", "typescript", "json", "text"];
 
-const defaultApi = createDebuggingApi({
-  baseUrl:
-    import.meta.env.VITE_DEBUGGING_API_BASE_URL ??
-    import.meta.env.VITE_API_BASE_URL ??
-    window.location.origin,
-});
+const debuggingApiBaseUrl =
+  import.meta.env.VITE_DEBUGGING_API_BASE_URL ??
+  import.meta.env.VITE_API_BASE_URL ??
+  window.location.origin;
+const defaultApi = createDebuggingApi({ baseUrl: debuggingApiBaseUrl });
 
 interface DebuggingWorkspaceProps {
   api?: DebuggingApi;
@@ -102,11 +87,6 @@ function SummaryCards({ summary }: { summary: IssueSummary | null }) {
     ["Open", summary?.open_issues],
     ["In progress", summary?.in_progress_issues],
     ["Resolved", summary?.resolved_issues],
-    ["Closed", summary?.closed_issues],
-    [
-      "Resolution rate",
-      summary ? `${(summary.resolution_rate * 100).toFixed(0)}%` : undefined,
-    ],
   ] as const;
 
   return (
@@ -166,7 +146,7 @@ export function DebuggingWorkspace({
   const [issueListLoading, setIssueListLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
   const [analysisPending, setAnalysisPending] = useState<
-    "static" | "runtime" | null
+    "static" | null
   >(null);
   const [analysisMessage, setAnalysisMessage] = useState("");
   const [analysisError, setAnalysisError] = useState("");
@@ -192,6 +172,12 @@ export function DebuggingWorkspace({
   const [commentBody, setCommentBody] = useState("");
   const [commentPending, setCommentPending] = useState(false);
   const [commentError, setCommentError] = useState("");
+  const [newIssueTitle, setNewIssueTitle] = useState("");
+  const [newIssueDescription, setNewIssueDescription] = useState("");
+  const [newIssueFile, setNewIssueFile] = useState("");
+  const [newIssuePending, setNewIssuePending] = useState(false);
+  const [newIssueError, setNewIssueError] = useState("");
+  const [newIssueSuccess, setNewIssueSuccess] = useState("");
 
   const selectedIssueIdRef = useRef(selectedIssueId);
   const dashboardController = useRef<AbortController | null>(null);
@@ -336,6 +322,7 @@ export function DebuggingWorkspace({
 
   useEffect(() => {
     const socket = createIssueListWebSocket({
+      baseUrl: debuggingApiBaseUrl,
       createSocket,
       onStateChange: (state) => {
         setListConnection(state);
@@ -360,6 +347,7 @@ export function DebuggingWorkspace({
     if (!selectedIssueId) return;
 
     const socket = createIssueWebSocket(selectedIssueId, {
+      baseUrl: debuggingApiBaseUrl,
       createSocket,
       onStateChange: (state) => {
         setIssueConnection(state);
@@ -447,36 +435,33 @@ export function DebuggingWorkspace({
     }
   }
 
-  async function runRuntimeAnalysis() {
-    const approvedFile = RUNTIME_FILES.find((file) => file === selectedFile);
-    if (!approvedFile) return;
-    setAnalysisPending("runtime");
-    setAnalysisMessage("");
-    setAnalysisError("");
+  async function submitNewIssue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setNewIssueError("");
+    setNewIssueSuccess("");
+    if (!newIssueTitle.trim() || !newIssueDescription.trim()) {
+      setNewIssueError("Add a short title and describe the problem.");
+      return;
+    }
+    setNewIssuePending(true);
     try {
-      const result = await api.analyzeRuntime({ file: approvedFile });
-      if (result.outcome === "completed") {
-        setAnalysisMessage("Runtime analysis completed with no runtime error.");
-      } else {
-        if (!result.issue) {
-          throw new Error(
-            "Runtime analysis returned an error without its persisted issue.",
-          );
-        }
-        setAnalysisMessage(
-          result.issue_created
-            ? "Runtime error recorded as a new issue."
-            : "Runtime error matched an existing issue.",
-        );
-        selectIssue(result.issue);
-      }
+      const request: IssueCreateRequest = {
+        title: newIssueTitle.trim(),
+        description: newIssueDescription.trim(),
+        diagnostic_type: "team_report",
+        ...(newIssueFile.trim() ? { file: newIssueFile.trim() } : {}),
+      };
+      const created = await api.createIssue(request);
+      setNewIssueTitle("");
+      setNewIssueDescription("");
+      setNewIssueFile("");
+      selectIssue(created);
+      setNewIssueSuccess("Issue added. Your team can discuss it below.");
       await loadDashboardRef.current();
     } catch (error) {
-      setAnalysisError(
-        errorText(error, "Runtime analysis could not be completed."),
-      );
+      setNewIssueError(errorText(error, "Could not add this issue."));
     } finally {
-      setAnalysisPending(null);
+      setNewIssuePending(false);
     }
   }
 
@@ -603,8 +588,8 @@ export function DebuggingWorkspace({
             Collaborative Debugging
           </Heading>
           <Text>
-            Analyze approved demonstrations, track shared issues, and discuss
-            fixes with your team.
+            Add a problem, share code, and work through a fix together. Updates
+            appear live for everyone in the workspace.
           </Text>
         </div>
         <div className="debugging-connections" aria-label="Live connection state">
@@ -628,66 +613,34 @@ export function DebuggingWorkspace({
 
       <SummaryCards summary={summaryLoading ? null : summary} />
 
-      <section className="debugging-panel debugging-analysis" aria-labelledby="analysis-heading">
-        <div>
-          <Heading id="analysis-heading" as="h2" size="md">
-            Analyze a demonstration
-          </Heading>
-          <Text className="debugging-muted">
-            Only allowlisted repository fixtures can be analyzed. Runtime
-            execution remains controlled by the local backend.
-          </Text>
-        </div>
+      <details className="debugging-panel debugging-analysis">
+        <summary>Run static analysis on a demo file</summary>
+        <Text className="debugging-muted">
+          This optional check scans approved sample files. Issues shared from
+          the AI Assistant also appear in this workspace.
+        </Text>
         <label className="debugging-field">
-          <span>Approved Python demonstration</span>
+          <span>Approved Python sample</span>
           <select
-            aria-label="Approved Python demonstration"
+            aria-label="Approved Python sample"
             value={selectedFile}
             onChange={(event) => setSelectedFile(event.currentTarget.value)}
           >
-            <option value="">Choose a demonstration file</option>
-            {RUNTIME_FILES.map((file) => (
-              <option value={file} key={file}>
-                {file}
-              </option>
-            ))}
+            <option value="">Choose a sample</option>
+            {STATIC_FILES.map((file) => <option value={file} key={file}>{file}</option>)}
           </select>
         </label>
-        <div className="debugging-actions">
-          <Button
-            onClick={() => void runStaticAnalysis()}
-            disabled={!canRunStatic || analysisBusy}
-            loading={analysisPending === "static"}
-            loadingText="Analyzing"
-          >
-            Run static analysis
-          </Button>
-          <Button
-            onClick={() => void runRuntimeAnalysis()}
-            disabled={!selectedFile || analysisBusy}
-            loading={analysisPending === "runtime"}
-            loadingText="Running approved script"
-            variant="outline"
-          >
-            Run runtime analysis
-          </Button>
-        </div>
-        {!canRunStatic && selectedFile && (
-          <Text className="debugging-muted">
-            Static analysis is available for the two sample_debug fixtures.
-          </Text>
-        )}
-        {analysisMessage && (
-          <p className="debugging-success" role="status" aria-live="polite">
-            {analysisMessage}
-          </p>
-        )}
-        {analysisError && (
-          <p className="debugging-error" role="alert">
-            {analysisError}
-          </p>
-        )}
-      </section>
+        <Button
+          onClick={() => void runStaticAnalysis()}
+          disabled={!canRunStatic || analysisBusy}
+          loading={analysisPending === "static"}
+          loadingText="Analyzing"
+        >
+          Run static analysis
+        </Button>
+        {analysisMessage && <p className="debugging-success" role="status">{analysisMessage}</p>}
+        {analysisError && <p className="debugging-error" role="alert">{analysisError}</p>}
+      </details>
 
       <section className="debugging-issues" aria-label="Issue management">
         <div className="debugging-panel debugging-issue-browser">
@@ -710,6 +663,16 @@ export function DebuggingWorkspace({
               Refresh
             </Button>
           </div>
+
+          <form className="debugging-add-issue" onSubmit={(event) => void submitNewIssue(event)}>
+            <Heading as="h3" size="sm">Add an issue</Heading>
+            <Input value={newIssueTitle} onChange={(event) => setNewIssueTitle(event.currentTarget.value)} placeholder="Short problem title" aria-label="Issue title" maxLength={200} />
+            <Textarea value={newIssueDescription} onChange={(event) => setNewIssueDescription(event.currentTarget.value)} placeholder="What happened, and what were you trying to do?" aria-label="Issue description" rows={3} maxLength={10000} />
+            <Input value={newIssueFile} onChange={(event) => setNewIssueFile(event.currentTarget.value)} placeholder="File path (optional)" aria-label="Issue file path" maxLength={500} />
+            {newIssueError && <p className="debugging-error" role="alert">{newIssueError}</p>}
+            {newIssueSuccess && <p className="debugging-success" role="status">{newIssueSuccess}</p>}
+            <Button type="submit" loading={newIssuePending} loadingText="Adding issue">Add issue</Button>
+          </form>
 
           <div className="debugging-filters">
             <label className="debugging-field">

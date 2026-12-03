@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import random
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
@@ -47,11 +48,59 @@ def recommendation_payload(parent, runs):
     ordered = list(reversed(unique)) + [parent]
     history = [{"run_id": i, **experiment(run)} for i, run in enumerate(ordered, 1)]
     run_codes = {i: run["run_code"] for i, run in enumerate(ordered, 1)}
+    policy_context = epsilon_greedy_context(parent, candidates)
     name = (f"{parent['model_name']} (primary validation objective: {direction} {metric}; "
             f"selected parent: {parent['run_code']}; historical best: {best['run_code']}; "
             f"run codes: {json.dumps(run_codes)}. Consider trade-offs in secondary validation metrics. "
             "Cite run codes and propose only changed performance settings; preserve seeds and omit deprecated parameters.)")
-    return {"model_name": name, "runs": history}, [run["run_id"] for run in ordered]
+    return {"model_name": name, "runs": history, "policy_context": policy_context}, [run["run_id"] for run in ordered]
+
+
+def epsilon_greedy_context(parent, runs):
+    """Select an exploration/exploitation signal from comparable validation-only rewards."""
+    metric = parent["primary_metric"]
+    direction = parent["directions"][metric]
+    try:
+        epsilon = float(os.environ.get("HYPERFLOW_TUNING_EXPLORATION_RATE", "0.2"))
+    except ValueError:
+        epsilon = 0.2
+    epsilon = min(1.0, max(0.0, epsilon))
+    operational = {"random_state", "seed", "random_seed", "verbose", "verbosity", "logging_level",
+                   "copy", "n_jobs", "memory", "transform_input", "warm_start", "store_covariance"}
+    arms = {}
+    for run in runs:
+        score = finite_scores(run.get("validation_metrics")).get(metric)
+        if score is None or run.get("directions", {}).get(metric) != direction:
+            continue
+        params = {k: v for k, v in run["hyperparameters"].items()
+                  if v != "deprecated" and k.split("__")[-1].lower() not in operational}
+        if not params:
+            continue
+        key = json.dumps(params, sort_keys=True, separators=(",", ":"))
+        arm = arms.setdefault(key, {"hyperparameters": params, "scores": [], "run_codes": []})
+        arm["scores"].append(float(score))
+        arm["run_codes"].append(run["run_code"])
+    actions = [{"hyperparameters": arm["hyperparameters"],
+                "mean_validation_reward": sum(arm["scores"]) / len(arm["scores"]),
+                "observations": len(arm["scores"]), "latest_run_code": arm["run_codes"][-1]}
+               for arm in arms.values()]
+    if len(actions) < 2:
+        return {"algorithm": "epsilon_greedy", "epsilon": epsilon, "objective": metric,
+                "direction": direction, "strategy": "cold_start", "selected_action": None, "actions": actions}
+    ordered = sorted(actions, key=lambda a: a["mean_validation_reward"], reverse=direction == "max")
+    current = {k: v for k, v in parent["hyperparameters"].items()
+               if v != "deprecated" and k.split("__")[-1].lower() not in operational}
+    alternatives = [action for action in actions if action["hyperparameters"] != current]
+    if alternatives and random.random() < epsilon:
+        least_tried = min(a["observations"] for a in alternatives)
+        selected = random.choice([a for a in alternatives if a["observations"] == least_tried])
+        strategy = "explore"
+    else:
+        selected = ordered[0]
+        strategy = "exploit"
+    return {"algorithm": "epsilon_greedy", "epsilon": epsilon, "objective": metric,
+            "direction": direction, "strategy": strategy, "selected_action": selected,
+            "actions": ordered[:8]}
 
 
 def request_team(payload, *, default_endpoint="http://127.0.0.1:8000/ai/recommend-hyperparams"):

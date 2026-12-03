@@ -115,7 +115,10 @@ export default function LiveCodingPage() {
     link.searchParams.set("room", roomId);
     try {
       await navigator.clipboard.writeText(link.toString());
-      setNotice("Invite link copied. Anyone with this link can view and edit this room.");
+      const isLoopback = ["localhost", "127.0.0.1", "::1"].includes(link.hostname);
+      setNotice(isLoopback
+        ? "Invite copied. This localhost link only works on this computer. For teammates on the same Wi-Fi, run scripts/run-lan-demo.sh and share its LAN URL."
+        : "Invite link copied. Anyone with this link can view and edit this room.");
     } catch {
       setError("Could not copy automatically. Copy the invite URL from your browser address bar.");
     }

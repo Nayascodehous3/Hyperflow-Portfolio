@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: hyperflow-api
+    runtime: python
+    plan: 1c-2g
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt -r requirements-ml-extras.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    disk:
+      name: hyperflow-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: HYPERFLOW_DATABASE_PATH
+        value: /var/data/debugging.sqlite3
+      - key: HYPERFLOW_EXPERIMENTS_DB
+        value: /var/data/experiments.sqlite3
+      - key: HYPERFLOW_TUNING_DB
+        value: /var/data/tuning.sqlite3
+      - key: HYPERFLOW_LIVE_COLLAB_DB
+        value: /var/data/live-collaboration.sqlite3
+      - key: HYPERFLOW_WS_ALLOWED_ORIGINS
+        sync: false
+      - key: HYPERFLOW_ALLOWED_ORIGINS
+        sync: false
+      - key: HYPERFLOW_LIVE_COLLAB_ALLOWED_ORIGINS
+        sync: false
+      - key: HYPERFLOW_REQUIRE_DEMO_AUTH
+        value: "1"
+      - key: HYPERFLOW_DEMO_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+  - type: web
+    name: hyperflow-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: hyperflow-api
+          envVarKey: RENDER_EXTERNAL_URL

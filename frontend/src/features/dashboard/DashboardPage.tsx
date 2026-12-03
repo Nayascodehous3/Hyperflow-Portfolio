@@ -15,19 +15,40 @@ const fixtureSources = import.meta.glob("../../../../demo_fixtures/**/*.py", {
   import: "default",
 }) as Record<string, string>;
 
-const modelFiles = [
-  { name: "MLP classifier", model: "MLPClassifier", file: "demo_fixtures/mlp/02_good_mlp.py" },
-  { name: "XGBoost classifier", model: "XGBoost", file: "demo_fixtures/xgboost/02_good_xgboost.py" },
-  { name: "CNN classifier", model: "CNN", file: "demo_fixtures/cnn/02_good_cnn.py" },
-  { name: "Gradient Boosting", model: "GradientBoostingClassifier", file: "demo_fixtures/gradient_boosting/good_gradient_boosting.py" },
-  { name: "QDA classifier", model: "QuadraticDiscriminantAnalysis", file: "demo_fixtures/qda/04_good_qda.py" },
-  { name: "SGD classifier", model: "SGDClassifier", file: "demo_fixtures/sgd/01_good_sgd.py" },
-];
+const familyNames: Record<string, string> = {
+  cnn: "PyTorch CNN",
+  gradient_boosting: "Gradient Boosting",
+  mlp: "MLP classifier",
+  qda: "QDA classifier",
+  sgd: "SGD classifier",
+  xgboost: "XGBoost classifier",
+};
+const tierNames: Record<string, string> = {
+  perfect: "Perfect tier",
+  almost_perfect: "Almost perfect tier",
+  really_good: "Really good tier",
+  good: "Good tier",
+  okay: "Okay tier",
+  bad: "Bad tier",
+  horrible: "Very weak tier",
+  hyperflow_contract: "Contract example",
+};
+const modelFiles = Object.entries(fixtureSources).flatMap(([sourceKey, source]) => {
+  const match = sourceKey.match(/^\.\.\/\.\.\/\.\.\/\.\.\/demo_fixtures\/(cnn|gradient_boosting|mlp|qda|sgd|xgboost)\/([^/]+\.py)$/);
+  if (!match) return [];
+  const [, family, basename] = match;
+  const file = `demo_fixtures/${family}/${basename}`;
+  const slug = basename.replace(/\.py$/, "").replace(/^\d+_/, "").replace(/_(?:cnn|gradient_boosting|mlp|qda|sgd|xgboost)$/, "");
+  const tier = tierNames[slug] ?? slug.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return [{ name: `${tier} · ${familyNames[family]}`, model: familyNames[family], file, source }];
+}).sort((left, right) => left.file.localeCompare(right.file));
 
 export default function DashboardPage({ onNavigate, onOpenFile }: { onNavigate: (page: PageKey) => void; onOpenFile: (filename: string, code: string) => void }) {
   const { experiments, status, refresh } = useExperiments();
   const [issues, setIssues] = useState<DebugIssue[]>([]);
   const [issuesAvailable, setIssuesAvailable] = useState(false);
+  const [modelFamily, setModelFamily] = useState("All models");
+  const [modelSearch, setModelSearch] = useState("");
   useEffect(() => {
     getIssues().then((items) => { setIssues(items); setIssuesAvailable(true); }).catch(() => setIssuesAvailable(false));
   }, []);
@@ -38,6 +59,11 @@ export default function DashboardPage({ onNavigate, onOpenFile }: { onNavigate: 
     ? completed.reduce((sum, run) => sum + (run.metrics?.accuracy ?? 0), 0) / completed.length
     : undefined;
   const openIssues = issues.filter((issue) => issue.status.toLowerCase() !== "resolved").length;
+  const modelFamilies = ["All models", ...Object.values(familyNames)];
+  const visibleModelFiles = modelFiles.filter((item) =>
+    (modelFamily === "All models" || item.model === modelFamily)
+    && `${item.name} ${item.file}`.toLowerCase().includes(modelSearch.toLowerCase().trim()),
+  );
 
   return <>
     <PageHeader eyebrow="TEAM WORKSPACE" title="Good to see you, Mikayla" description="Your machine-learning workspace at a glance." action={<Button className="page-refresh" variant="outline" onClick={() => void refresh()}><RefreshCw size={14} aria-hidden="true" /> Refresh</Button>} />
@@ -59,16 +85,19 @@ export default function DashboardPage({ onNavigate, onOpenFile }: { onNavigate: 
         <button className="quick-action" onClick={() => onNavigate("debugging")}><span className="quick-icon green">◎</span><span><strong>Share a debugging issue</strong><small>Discuss an error with your team</small></span><b>→</b></button>
       </Panel>
     </div>
-    <Panel title="Open model files" description="Open a real demo script from the repository in the code workspace.">
-      <div className="model-files-grid">{modelFiles.map((item) => {
-        const sourceKey = `../../../../${item.file}`;
-        const source = fixtureSources[sourceKey];
+    <Panel title="Model demo library" description="Open any included model example, analyze it, and run a measured evaluation. Tier names describe the starting setup; actual scores can vary.">
+      <div className="model-file-controls">
+        <label>Filter by family<select value={modelFamily} onChange={(event) => setModelFamily(event.target.value)}>{modelFamilies.map((family) => <option key={family}>{family}</option>)}</select></label>
+        <label>Search examples<input value={modelSearch} onChange={(event) => setModelSearch(event.target.value)} placeholder="e.g. bad, CNN, XGBoost" /></label>
+        <span>{visibleModelFiles.length} of {modelFiles.length} examples</span>
+      </div>
+      <div className="model-files-grid">{visibleModelFiles.map((item) => {
         return <article className="model-file-card" key={item.file}>
           <span className="model-file-icon" aria-hidden="true">Py</span>
           <div className="model-file-copy"><strong>{item.name}</strong><span>{item.model}</span><code>{item.file}</code></div>
-          <Button size="sm" variant="outline" disabled={!source} onClick={() => source && onOpenFile(item.file, source)}>Open</Button>
+          <Button size="sm" variant="outline" onClick={() => onOpenFile(item.file, item.source)}>Open</Button>
         </article>;
-      })}</div>
+      })}{visibleModelFiles.length === 0 && <p className="model-files-empty">No examples match that filter.</p>}</div>
     </Panel>
     <Panel title="Recent experiments" description="The latest evaluations saved by the team" action={<Button variant="ghost" size="sm" onClick={() => onNavigate("experiments")}>All experiments →</Button>}>
       {experiments.length ? <ExperimentTable experiments={experiments.slice(0, 5)} /> : <EmptyState title="No experiment history yet" description="When the model service saves its first run, you’ll see the real results here." action={<Button size="sm" onClick={() => onNavigate("experiments")}>Set up an experiment</Button>} />}

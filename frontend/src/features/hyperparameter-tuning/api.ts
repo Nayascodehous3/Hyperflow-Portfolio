@@ -1,10 +1,13 @@
 import type { SplitPercentages, Analysis, Comparison, Proposal, Row, Run, Summary } from './types'
+import { authorizedFetch } from '../../demoAuth'
 
-const base = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001'
+// Use Vite's same-origin proxy by default so the LAN demo can select any free
+// backend port. An explicit API URL remains available for deployed setups.
+const base = import.meta.env.VITE_API_BASE_URL || window.location.origin
 async function request<T>(path: string, body?: object, method = "POST"): Promise<T> {
   let response: Response
   try {
-    response = await fetch(new URL('/model/' + path, base), body === undefined ? {method: method === 'DELETE' ? method : 'GET'} : {
+    response = await authorizedFetch(new URL('/model/' + path, base), body === undefined ? {method: method === 'DELETE' ? method : 'GET'} : {
       method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
   } catch {

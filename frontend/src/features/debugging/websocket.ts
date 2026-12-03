@@ -9,6 +9,7 @@ import {
   type DebuggingWebSocketEvent,
   type WebSocketChannel,
 } from "./types";
+import { demoSocketProtocols } from "../../demoAuth";
 
 export const DEFAULT_RECONNECT_BASE_DELAY_MS = 500;
 export const DEFAULT_RECONNECT_MAX_DELAY_MS = 15_000;
@@ -58,7 +59,7 @@ function browserSocketFactory(url: string): WebSocket {
   if (typeof WebSocket === "undefined") {
     throw new Error("The browser WebSocket API is not available.");
   }
-  return new WebSocket(url);
+  return new WebSocket(url, demoSocketProtocols());
 }
 
 function validateReconnectOptions(

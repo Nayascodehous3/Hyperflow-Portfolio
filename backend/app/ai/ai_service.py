@@ -3,11 +3,15 @@ import json
 from typing import Optional
 from openai import OpenAI
 from anthropic import Anthropic
+from dotenv import load_dotenv
 from .schemas import (
     CodeSuggestionRequest, CodeSuggestionResponse, CodeCompletionRequest, CodeCompletionResponse,
     HyperparamRequest, HyperparamResponse,
     ErrorExplainRequest, ErrorExplainResponse,
+    MetricsInterpretationRequest, MetricsInterpretationResponse,
 )
+
+load_dotenv()
 
 class AIService:
     def __init__(self, use_mock: Optional[bool] = None):
@@ -16,16 +20,49 @@ class AIService:
         self.openai_model = os.getenv("OPENAI_MODEL", "gpt-6.2-sol")
         self.anthropic_model = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
 
+        configured_mode = os.getenv("AI_MODE", "").strip().lower()
+        if configured_mode and configured_mode not in {"mock", "live"}:
+            raise ValueError("AI_MODE must be either 'mock' or 'live'.")
+
         # Each feature uses only the provider it calls, so unrelated keys aren't required.
-        self.use_mock = bool(use_mock) if use_mock is not None else False
+        self.use_mock = (
+            bool(use_mock) if use_mock is not None
+            else configured_mode == "mock"
+        )
         self.mock_code_suggestions = self.use_mock or not openai_key
         self.mock_hyperparameter_recommendations = self.use_mock or not (anthropic_key or openai_key)
         self.mock_error_explanations = self.use_mock or not anthropic_key
 
-        self.openai_client = OpenAI(api_key=openai_key) if openai_key else None
+        # Code suggestions can return a complete replacement file, which may
+        # take longer than a short chat response. Keep the call bounded while
+        # allowing that larger response to finish.
+        self.openai_client = OpenAI(api_key=openai_key, timeout=60.0, max_retries=0) if openai_key else None
         self.anthropic_client = (
-            Anthropic(api_key=anthropic_key, timeout=40.0, max_retries=0)
+            Anthropic(api_key=anthropic_key, timeout=30.0, max_retries=0)
             if anthropic_key else None
+        )
+
+    @staticmethod
+    def _normalize_provider(provider: str) -> str:
+        normalized = provider.strip().lower()
+        if normalized == "anthropic":
+            return "claude"
+        if normalized in {"claude", "openai"}:
+            return normalized
+        raise ValueError("Provider must be 'openai' or 'claude'.")
+
+    @staticmethod
+    def contains_provider_key(text: str) -> bool:
+        return any(
+            key and key in text
+            for key in (os.getenv("OPENAI_API_KEY"), os.getenv("ANTHROPIC_API_KEY"))
+        )
+
+    def _credential_in_context(self, *values) -> bool:
+        return any(
+            self.contains_provider_key(value)
+            for value in values
+            if isinstance(value, str)
         )
 
     def _openai_text(self, instructions: str, prompt, *, max_output_tokens: int,
@@ -77,11 +114,23 @@ class AIService:
         raise ValueError("Claude returned text that was not valid JSON for HyperFlow.")
 
     def get_code_suggestions(self, req: CodeSuggestionRequest) -> CodeSuggestionResponse:
-        provider = req.provider.lower()
-        if provider not in {"openai", "claude"}:
-            raise ValueError("Provider must be 'openai' or 'claude'.")
+        provider = self._normalize_provider(req.provider)
+        conversation_text = "\n".join(turn.content for turn in req.conversation)
+        if self._credential_in_context(req.code_snippet, req.context, req.user_message, conversation_text):
+            return CodeSuggestionResponse(
+                assistant_message="A configured API credential was found in the editor context. Remove it before requesting AI help.",
+                explanation="No provider request was sent because the editor content contains a configured credential.",
+                provider=provider,
+            )
+        if self.use_mock:
+            return CodeSuggestionResponse(
+                assistant_message="Mock AI mode is enabled. Set AI_MODE=live and restart FastAPI to request a live provider response.",
+                explanation="This is a setup response; no live AI request was made.",
+                provider=provider,
+                demo_mode=True,
+            )
         client = self.openai_client if provider == "openai" else self.anthropic_client
-        provider_available = client is not None and not self.use_mock
+        provider_available = client is not None
         if not provider_available:
             return CodeSuggestionResponse(
                 assistant_message=(
@@ -157,13 +206,17 @@ class AIService:
         return CodeSuggestionResponse(**result)
 
     def complete_code(self, req: CodeCompletionRequest) -> CodeCompletionResponse:
-        provider = req.provider.lower()
-        if provider not in {"openai", "claude"}:
-            raise ValueError("Provider must be 'openai' or 'claude'.")
+        provider = self._normalize_provider(req.provider)
+        if self._credential_in_context(req.code_snippet):
+            return CodeCompletionResponse(
+                completion="", provider=provider, available=False,
+                message="A configured API credential is in the editor. Remove it before enabling AI completions.",
+            )
         client = self.openai_client if provider == "openai" else self.anthropic_client
         if client is None or self.use_mock:
+            reason = "Mock AI mode is enabled." if self.use_mock else "Configure its API key in the backend environment."
             return CodeCompletionResponse(completion="", provider=provider, available=False,
-                message=f"{provider.title()} inline completion is unavailable: configure its API key in the backend environment.")
+                message=f"{provider.title()} inline completion is unavailable: {reason}")
         offset = max(0, min(req.cursor_offset, len(req.code_snippet)))
         before, after = req.code_snippet[:offset], req.code_snippet[offset:]
         # Keep the request focused: include imports/setup plus the lines around
@@ -233,11 +286,14 @@ class AIService:
             )
 
         history_json = json.dumps([r.model_dump() for r in req.runs], indent=2)
+        policy_json = json.dumps(req.policy_context or {}, indent=2)
         available = sorted({key for run in req.runs for key in run.hyperparameters})
         prompt = (
             f"You are an ML optimization assistant. Review these measured validation results for {req.model_name}:\n{history_json}\n\n"
+            f"Adaptive reinforcement-learning feedback (epsilon-greedy; reward is validation score only):\n{policy_json}\n\n"
             f"Only recommend changed parameters from this model's available settings: {available}. "
-            "Preserve random seeds and operational settings. Consider the validation scores and trade-offs; never claim a change is better until it is rerun and measured. "
+            "Use the selected action and reward history as feedback: exploit the best average validation reward when strategy is exploit; when strategy is explore, propose a meaningfully different nearby setting to gather a new reward. At cold start, propose a conservative first experiment. "
+            "Preserve random seeds and operational settings. Consider validation scores and trade-offs; never claim a change is better until it is rerun and measured. "
             "Recommend at most three changed parameters. Keep reasoning and expected_impact to one concise sentence each. "
             "Return ONLY valid JSON with keys: recommended_params (dict containing only supported parameter names), reasoning (string), expected_impact (string describing a hypothesis, not a guarantee)."
         )
@@ -274,6 +330,13 @@ class AIService:
                 ),
             )
 
+        if self._credential_in_context(req.code_snippet, req.error_trace):
+            return ErrorExplainResponse(
+                root_cause="A configured API credential was found in the submitted context.",
+                plain_english_explanation="No provider request was sent. Remove the credential before requesting an explanation.",
+                suggested_fix_code="",
+            )
+
         prompt = (
             f"Debug this Python ML error triggered by {req.author}.\n"
             f"Code:\n{req.code_snippet}\n\nError:\n{req.error_trace}\n\n"
@@ -300,3 +363,69 @@ class AIService:
             messages=[{"role": "user", "content": prompt}],
         )
         return ErrorExplainResponse(**self._anthropic_json(msg))
+
+    def interpret_metrics(self, req: MetricsInterpretationRequest) -> MetricsInterpretationResponse:
+        provider = self._normalize_provider(req.provider)
+        provider_name = "anthropic" if provider == "claude" else "openai"
+        client = self.openai_client if provider == "openai" else self.anthropic_client
+        if self.use_mock:
+            return MetricsInterpretationResponse(
+                explanation="No live AI interpretation was generated. Configure the selected provider and use AI_MODE=live to request one.",
+                limitations=["This response is a setup status, not an analysis of the measured scores."],
+                improvements=[],
+                provider=provider_name,
+                mode="mock",
+            )
+        if client is None:
+            return MetricsInterpretationResponse(
+                explanation=f"{provider_name.title()} is not configured in the backend process. Add its key and restart FastAPI.",
+                limitations=["No live AI request was made, so these metrics have not been interpreted."],
+                improvements=[],
+                provider=provider_name,
+                mode="unavailable",
+            )
+
+        prompt = (
+            "Interpret only the supplied measured model metrics and evaluation context. "
+            "Explain what they suggest, state limits such as missing class balance or sample size "
+            "when relevant, and give concrete next checks or improvements. Never invent scores, "
+            "trends, causes, or successful experiments. Distinguish measured facts from hypotheses. "
+            "Return JSON with explanation (string), limitations (array of strings), and improvements (array of strings).\n\n"
+            + json.dumps({
+                "model_name": req.model_name,
+                "metrics": req.metrics,
+                "evaluation_context": req.evaluation_context,
+            }, ensure_ascii=False, allow_nan=False)
+        )
+        if provider == "openai":
+            raw = self._openai_text(
+                "You are HyperFlow, an ML performance analyst. Use only the measured evidence supplied.",
+                prompt,
+                max_output_tokens=1000,
+                json_mode=True,
+            )
+            result = json.loads(raw)
+        else:
+            schema = {
+                "type": "object",
+                "properties": {
+                    "explanation": {"type": "string"},
+                    "limitations": {"type": "array", "items": {"type": "string"}},
+                    "improvements": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["explanation", "limitations", "improvements"],
+                "additionalProperties": False,
+            }
+            message = self.anthropic_client.messages.create(
+                model=self.anthropic_model,
+                max_tokens=1000,
+                system="You are HyperFlow, an ML performance analyst. Use only the measured evidence supplied.",
+                output_config={"format": {"type": "json_schema", "schema": schema}},
+                messages=[{"role": "user", "content": prompt}],
+            )
+            result = self._anthropic_json(message)
+        return MetricsInterpretationResponse(
+            **result,
+            provider=provider_name,
+            mode="live",
+        )

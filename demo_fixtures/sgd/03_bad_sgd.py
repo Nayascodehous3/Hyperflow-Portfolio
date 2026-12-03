@@ -1,5 +1,7 @@
 """An intentionally weak SGDClassifier setup for troubleshooting demos."""
 
+HYPERFLOW_DISPLAY_NAME = 'SGDClassifier · Bad tier'
+
 import json
 
 from sklearn.datasets import load_wine

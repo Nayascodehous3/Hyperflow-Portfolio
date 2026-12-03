@@ -1,3 +1,5 @@
+import { authorizedFetch } from '../../demoAuth'
+
 export interface Check {
   name: string
   metric: string
@@ -31,10 +33,10 @@ export interface BenchmarkStatus {
 }
 
 async function request<T>(action: string, method = 'GET', body?: unknown): Promise<T> {
-  const base = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001'
+  const base = import.meta.env.VITE_API_BASE_URL || window.location.origin
   let response: Response
   try {
-    response = await fetch(new URL('/testing/' + action, base), {
+    response = await authorizedFetch(new URL('/testing/' + action, base), {
       method, headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     })

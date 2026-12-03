@@ -2,15 +2,21 @@ import { splitLabel } from "./trendGroups";
 import { RefreshCw } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button, Input } from "@chakra-ui/react";
+import { interpretMetrics, type MetricsInterpretation } from "../../api";
 import { useExperiments } from "../../hooks";
 import ExperimentTable, { availableMetrics, formatMetric, holdoutScores } from "../../components/ExperimentTable";
 import MetricTrendChart from "../../components/MetricTrendChart";
+import LiveTrainingActivity from "./LiveTrainingActivity";
 import { EmptyState, InlineNotice, LoadingState, MetricCard, PageHeader, Panel } from "../../components/ui";
 
 export default function MetricsPage() {
   const { experiments, status, error, refresh } = useExperiments();
   const [selected, setSelected] = useState<string[]>([]);
   const [historySearch, setHistorySearch] = useState("");
+  const [aiProvider, setAiProvider] = useState<"openai" | "claude">("openai");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiResult, setAiResult] = useState<MetricsInterpretation | null>(null);
   const latest = experiments.find((run) => Object.values(holdoutScores(run)).some((value) => Number.isFinite(value)));
   const selectedRuns = experiments.filter((run) => selected.includes(run.id));
   const selectedDatasets = new Set(selectedRuns.map((run) => run.dataset_id ?? `${run.dataset_source ?? ""}:${run.dataset_name ?? "unknown"}`));
@@ -33,16 +39,56 @@ export default function MetricsPage() {
       : current.length >= 3 ? current : [...current, id]);
   }
 
+  async function requestMetricInterpretation() {
+    if (!latest) return;
+    const metrics = Object.fromEntries(Object.entries(holdoutScores(latest)).filter((entry): entry is [string, number] => typeof entry[1] === "number" && Number.isFinite(entry[1])));
+    if (!Object.keys(metrics).length) return;
+    setAiBusy(true);
+    setAiError("");
+    setAiResult(null);
+    try {
+      setAiResult(await interpretMetrics({
+        provider: aiProvider,
+        model_name: latest.model_name,
+        metrics,
+        evaluation_context: `Dataset: ${latest.dataset_name ?? "unspecified"}. Evaluation run: ${latest.id}. Split: ${splitLabel(latest.dataset_split)}. Scores are measured holdout test results.`,
+      }));
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : "The AI metrics request failed.");
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   return <>
-    <PageHeader eyebrow="PERFORMANCE MONITORING" title="Model metrics" description="See how configurations perform over time, using saved evaluation results." action={<Button className="page-refresh" variant="outline" onClick={() => void refresh()}><RefreshCw size={14} aria-hidden="true" /> Refresh results</Button>} />
+    <PageHeader eyebrow="PERFORMANCE MONITORING" title="Model metrics" description="Follow active model training and explore saved evaluation results over time." action={<Button className="page-refresh" variant="outline" onClick={() => void refresh()}><RefreshCw size={14} aria-hidden="true" /> Refresh results</Button>} />
     {status === "error" && <InlineNotice tone="error">{error} The dashboard reads saved runs from Member 3’s model execution service.</InlineNotice>}
     {status === "loading" && !experiments.length && <LoadingState label="Loading model results…" />}
     <div className="section-heading"><div><h2>Latest holdout evaluation</h2><p>{latest ? `${latest.model_name} · ${latest.dataset_name ?? "Dataset not specified"}` : "No model run has a holdout test score yet"}</p></div>{latest?.created_at && <span className="timestamp-label">{new Date(latest.created_at).toLocaleString()}</span>}</div>
     <div className="metric-grid five-columns">
       {latest && availableMetrics([latest]).map((metric) => <MetricCard key={metric.key} label={metric.label} value={formatMetric(holdoutScores(latest)[metric.key],metric.key)} helper="Holdout test" icon="-" />)}
     </div>
+    <LiveTrainingActivity onRunCompleted={refresh} />
     <Panel title="Performance trends" description="Explore holdout scores by model and evaluation setup. Splits are shown as training / validation / holdout.">
       <MetricTrendChart experiments={experiments} />
+    </Panel>
+    <Panel title="AI performance interpretation" description="Ask the configured AI provider to explain the latest measured holdout results and suggest useful next checks.">
+      <div className="metrics-ai-controls">
+        <label>AI provider<select value={aiProvider} onChange={(event) => setAiProvider(event.target.value as "openai" | "claude")}>
+          <option value="openai">OpenAI</option><option value="claude">Claude</option>
+        </select></label>
+        <Button onClick={() => void requestMetricInterpretation()} loading={aiBusy} loadingText="Reviewing metrics…" disabled={!latest || aiBusy}>
+          Get AI interpretation
+        </Button>
+      </div>
+      <p className="privacy-note">Only the selected run’s model name, dataset label, evaluation split, and measured holdout scores are sent when you request an interpretation. Source code is not sent.</p>
+      {aiError && <InlineNotice tone="error">{aiError}</InlineNotice>}
+      {aiResult && <section className="metrics-ai-result" aria-live="polite">
+        <p className="status-tag neutral">{aiResult.mode === "live" ? `Live ${aiResult.provider === "anthropic" ? "Claude" : "OpenAI"} response` : aiResult.mode === "mock" ? "Mock mode · no provider request" : "Provider not configured"}</p>
+        <p>{aiResult.explanation}</p>
+        {aiResult.limitations.length > 0 && <><strong>Limitations</strong><ul>{aiResult.limitations.map((item, index) => <li key={`limitation-${index}`}>{item}</li>)}</ul></>}
+        {aiResult.improvements.length > 0 && <><strong>Suggested next steps</strong><ul>{aiResult.improvements.map((item, index) => <li key={`improvement-${index}`}>{item}</li>)}</ul></>}
+      </section>}
     </Panel>
     <Panel title="Compare configurations" description="Select up to three runs to compare their validation and holdout test scores. Full configurations are available in Tuning." action={selected.length > 0 ? <Button size="sm" variant="ghost" onClick={() => setSelected([])}>Clear selection</Button> : undefined}>
       {selectedRuns.length > 1 && !comparable && <InlineNotice tone="info">These runs have different or unverified evaluation setups. Differences may reflect the data or split as well as hyperparameters.</InlineNotice>}

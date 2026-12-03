@@ -49,6 +49,7 @@ class ExperimentRun(BaseModel):
 class HyperparamRequest(BaseModel):
     model_name: str = "GradientBoostingClassifier"
     runs: List[ExperimentRun]
+    policy_context: Optional[Dict[str, Any]] = None
 
 class HyperparamResponse(BaseModel):
     recommended_params: Dict[str, Any]
@@ -67,3 +68,16 @@ class ErrorExplainResponse(BaseModel):
     root_cause: str
     plain_english_explanation: str
     suggested_fix_code: str
+
+class MetricsInterpretationRequest(BaseModel):
+    provider: str = "openai"
+    model_name: Optional[str] = None
+    metrics: Dict[str, float] = Field(min_length=1)
+    evaluation_context: Optional[str] = Field(default=None, max_length=4000)
+
+class MetricsInterpretationResponse(BaseModel):
+    explanation: str
+    limitations: List[str] = Field(default_factory=list)
+    improvements: List[str] = Field(default_factory=list)
+    provider: str
+    mode: Literal["live", "mock", "unavailable"]

@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from app.demo_auth import websocket_session_is_valid
 
 router = APIRouter(prefix="/ws", tags=["Collaborative Debugging"])
 MAX_EVENT_BYTES = 2_048
@@ -20,7 +21,11 @@ ALLOWED_EVENTS = {
     "snippet.created",
     "comment.created",
 }
-LOCAL_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}
+LOCAL_ORIGINS = {
+    f"http://{host}:{port}"
+    for host in ("localhost", "127.0.0.1")
+    for port in (5173, 5177, 5178, 5182)
+}
 
 
 class DebugEventHub:
@@ -29,7 +34,8 @@ class DebugEventHub:
         self.lock = asyncio.Lock()
 
     async def connect(self, websocket: WebSocket) -> None:
-        await websocket.accept()
+        protocols = websocket.scope.get("subprotocols", [])
+        await websocket.accept(subprotocol="hyperflow-demo" if "hyperflow-demo" in protocols else None)
         self.clients.add(websocket)
         await self.broadcast_presence()
 
@@ -64,6 +70,9 @@ def _allowed_origins() -> set[str]:
 
 @router.websocket("/debug")
 async def debug_events(websocket: WebSocket) -> None:
+    if not websocket_session_is_valid(websocket):
+        await websocket.close(code=1008, reason="Demo sign-in required")
+        return
     origin = websocket.headers.get("origin", "").rstrip("/")
     if origin not in _allowed_origins():
         await websocket.close(code=1008)

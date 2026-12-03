@@ -106,6 +106,20 @@
   gap: 14px;
 }
 
+.debugging-analysis > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.debugging-add-issue {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 18px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
 .debugging-analysis h2,
 .debugging-panel h2 {
   margin-bottom: 5px;

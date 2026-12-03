@@ -1,5 +1,7 @@
 """A carefully trained, scaled MLPClassifier baseline."""
 
+HYPERFLOW_DISPLAY_NAME = 'MLPClassifier · Perfect tier'
+
 import json
 
 from sklearn.datasets import load_wine

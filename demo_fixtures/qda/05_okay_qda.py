@@ -1,5 +1,7 @@
 """QDA with intentionally skewed class priors and an unstratified split."""
 
+HYPERFLOW_DISPLAY_NAME = 'QDA · Okay tier'
+
 import json
 
 from sklearn.datasets import load_wine

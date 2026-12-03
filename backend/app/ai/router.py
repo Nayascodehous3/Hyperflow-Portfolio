@@ -3,11 +3,12 @@ import traceback
 
 from anthropic import APIError as AnthropicAPIError
 from fastapi import APIRouter, HTTPException
-from openai import APIError as OpenAIAPIError
+from openai import APITimeoutError as OpenAITimeoutError, APIError as OpenAIAPIError
 from .schemas import (
     CodeSuggestionRequest, CodeSuggestionResponse, CodeCompletionRequest, CodeCompletionResponse,
     HyperparamRequest, HyperparamResponse,
     ErrorExplainRequest, ErrorExplainResponse,
+    MetricsInterpretationRequest, MetricsInterpretationResponse,
 )
 from .ai_service import AIService
 
@@ -19,6 +20,14 @@ ai_service = AIService()
 def suggest_code(req: CodeSuggestionRequest):
     try:
         return ai_service.get_code_suggestions(req)
+    except OpenAITimeoutError as exc:
+        logger.exception("OpenAI suggestion request timed out")
+        raise HTTPException(
+            status_code=504,
+            detail=("OpenAI did not return a suggestion within 60 seconds. This usually means the provider "
+                    "response was slow or the backend connection stalled. Try again; if it repeats, check "
+                    "backend internet access and the provider status."),
+        ) from exc
     except (AnthropicAPIError, OpenAIAPIError) as exc:
         provider = req.provider.title()
         logger.exception("AI provider request failed for %s", req.provider)
@@ -70,3 +79,23 @@ def recommend_hyperparams(req: HyperparamRequest):
 @router.post("/explain-error", response_model=ErrorExplainResponse)
 def explain_error(req: ErrorExplainRequest):
     return ai_service.explain_error(req)
+
+@router.post("/interpret-metrics", response_model=MetricsInterpretationResponse)
+def interpret_metrics(req: MetricsInterpretationRequest):
+    try:
+        return ai_service.interpret_metrics(req)
+    except (AnthropicAPIError, OpenAIAPIError) as exc:
+        logger.exception("AI metric interpretation failed for %s", req.provider)
+        raise HTTPException(
+            status_code=502,
+            detail=(f"{req.provider.title()} could not interpret these metrics "
+                    f"({type(exc).__name__}). Check the backend API key and model setting."),
+        ) from exc
+    except Exception as exc:
+        logger.exception("AI metric interpretation processing failed")
+        frame = traceback.extract_tb(exc.__traceback__)[-1]
+        raise HTTPException(
+            status_code=502,
+            detail=(f"The AI response could not be processed "
+                    f"({type(exc).__name__} in {frame.name}, {frame.filename.rsplit('/', 1)[-1]}:{frame.lineno})."),
+        ) from exc

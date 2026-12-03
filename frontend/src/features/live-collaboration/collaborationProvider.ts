@@ -5,7 +5,7 @@ import {
   encodeAwarenessUpdate,
   removeAwarenessStates,
 } from "y-protocols/awareness";
-import { liveRoomWebSocketUrl } from "./api";
+import { liveRoomSocketProtocols, liveRoomWebSocketUrl } from "./api";
 
 export type LiveConnectionStatus = "connecting" | "syncing" | "connected" | "reconnecting" | "error";
 
@@ -103,7 +103,7 @@ export class LiveCollaborationProvider {
 
     let socket: WebSocket;
     try {
-      socket = new WebSocket(liveRoomWebSocketUrl(this.roomId));
+      socket = new WebSocket(liveRoomWebSocketUrl(this.roomId), liveRoomSocketProtocols());
     } catch {
       this.setState({ status: "error", error: "Could not open the live coding connection." });
       this.scheduleReconnect();
@@ -114,15 +114,18 @@ export class LiveCollaborationProvider {
       if (!this.destroyed && this.socket === socket) this.setState({ status: "syncing" });
     });
     socket.addEventListener("message", (event: MessageEvent<string>) => this.receive(event.data));
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event: CloseEvent) => {
       if (this.destroyed || this.socket !== socket) return;
       this.ready = false;
       removeAwarenessStates(this.awareness, [this.document.clientID], this);
-      this.setState({ status: "reconnecting", connectedCount: 0 });
+      const detail = event.reason || (event.code === 1006
+        ? "The room connection closed before syncing. Check the host URL, backend, and WebSocket origin allowlist."
+        : this.currentState.error);
+      this.setState({ status: "reconnecting", connectedCount: 0, error: detail });
       this.scheduleReconnect();
     });
     socket.addEventListener("error", () => {
-      if (!this.destroyed) this.setState({ error: "The live coding server is unavailable." });
+      if (!this.destroyed) this.setState({ status: "error", error: "The live coding server could not be reached. Check that the invite URL points to the host computer." });
     });
   }
 
@@ -150,11 +153,10 @@ export class LiveCollaborationProvider {
     } else if (frame.type === "awareness.update") {
       const update = decode(frame.update);
       if (update) applyAwarenessUpdate(this.awareness, update, this);
-    } else if (frame.type === "presence.changed" && typeof frame.connected_count === "number") {
-      this.setState({ connectedCount: frame.connected_count });
-    } else if (frame.type === "error" && typeof frame.message === "string") {
-      this.setState({ error: frame.message });
     } else if (frame.type === "room.ready") {
+      if (typeof frame.connected_count === "number") {
+        this.setState({ connectedCount: frame.connected_count });
+      }
       this.ready = true;
       const queued = this.pending;
       this.pending = [];
@@ -164,14 +166,20 @@ export class LiveCollaborationProvider {
         update: encode(encodeAwarenessUpdate(this.awareness, [this.document.clientID])),
       });
       this.setState({ status: "connected", error: "" });
+    } else if ((frame.type === "presence.changed" || frame.type === "room.joined") && typeof frame.connected_count === "number") {
+      this.setState({ connectedCount: frame.connected_count });
+    } else if (frame.type === "error" && typeof frame.message === "string") {
+      this.setState({ error: frame.message });
     }
   }
 
   destroy() {
+    // Share the local awareness removal before closing so connected editors
+    // remove this participant's name and cursor immediately.
+    removeAwarenessStates(this.awareness, [this.document.clientID], "disconnect");
     this.destroyed = true;
     this.ready = false;
     if (this.reconnectTimer !== undefined) window.clearTimeout(this.reconnectTimer);
-    removeAwarenessStates(this.awareness, [this.document.clientID], this);
     this.document.off("update", this.onDocumentUpdate);
     this.awareness.off("update", this.onAwarenessUpdate);
     this.awareness.destroy();

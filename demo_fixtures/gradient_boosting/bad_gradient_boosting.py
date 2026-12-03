@@ -1,5 +1,7 @@
 """An intentionally under-trained GradientBoostingClassifier for comparison."""
 
+HYPERFLOW_DISPLAY_NAME = 'Gradient Boosting · Bad tier'
+
 import json
 
 from sklearn.datasets import load_wine

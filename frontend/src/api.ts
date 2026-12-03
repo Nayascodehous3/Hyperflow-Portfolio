@@ -1,5 +1,6 @@
-import type { CodeSnippet, DebugIssue, ExperimentRequest, ExperimentRun, HyperparameterRecommendation, OptimizationResult } from "./types";
+import type { CodeSnippet, DebugIssue, ExperimentRequest, ExperimentRun, HyperparameterRecommendation, OptimizationResult, TrainingActivityRun } from "./types";
 import { mapModelRun } from "./features/hyperparameter-tuning/experimentAdapter.mjs";
+import { authorizedFetch, demoSocketProtocols } from "./demoAuth";
 
 export interface RuffDiagnostic {
   type: "static_analysis";
@@ -55,6 +56,14 @@ export interface ModelScriptAnalysis {
   contract_execution_enabled: boolean;
 }
 
+export interface MetricsInterpretation {
+  explanation: string;
+  limitations: string[];
+  improvements: string[];
+  provider: "openai" | "anthropic";
+  mode: "live" | "mock" | "unavailable";
+}
+
 export type DebugEventType = "issue.created" | "issue.status_changed" | "issue.diagnostic_shared" | "snippet.created" | "comment.created";
 
 export interface IssueComment {
@@ -86,7 +95,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${apiBase}${path}`, {
+    response = await authorizedFetch(`${apiBase}${path}`, {
       ...init,
       headers: {
         Accept: "application/json",
@@ -128,6 +137,10 @@ export async function getExperiments(signal?: AbortSignal): Promise<ExperimentRu
   return listFromPayload<Parameters<typeof mapModelRun>[0]>(await request<unknown>("/model/runs", { signal }), "runs").map(mapModelRun);
 }
 
+export function getTrainingActivity(signal?: AbortSignal): Promise<{ runs: TrainingActivityRun[]; refresh_interval_ms: number }> {
+  return request<{ runs: TrainingActivityRun[]; refresh_interval_ms: number }>("/model/activity", { signal });
+}
+
 export async function startExperiment(body: ExperimentRequest): Promise<ExperimentRun> {
   return request<ExperimentRun>("/api/experiments", {
     method: "POST",
@@ -140,6 +153,18 @@ export async function recommendHyperparameters(body: {
   runs: { run_id: number; hyperparameters: Record<string, unknown>; accuracy: number; precision: number; recall: number; roc_auc: number }[];
 }): Promise<HyperparameterRecommendation> {
   return request<HyperparameterRecommendation>("/ai/recommend-hyperparams", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function interpretMetrics(body: {
+  provider: "openai" | "claude";
+  model_name: string;
+  metrics: Record<string, number>;
+  evaluation_context: string;
+}): Promise<MetricsInterpretation> {
+  return request<MetricsInterpretation>("/ai/interpret-metrics", {
     method: "POST",
     body: JSON.stringify(body),
   });
@@ -252,7 +277,8 @@ export async function getCodeSuggestion(
   conversation: AssistantChatTurn[] = [],
 ) {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 45_000);
+  // Leave room for the backend's bounded 60-second provider request to finish.
+  const timeout = window.setTimeout(() => controller.abort(), 75_000);
   try {
     return await request<unknown>("/ai/suggest-code", {
       method: "POST",
@@ -261,7 +287,7 @@ export async function getCodeSuggestion(
     });
   } catch (cause) {
     if (controller.signal.aborted) {
-      throw new ApiError("The AI suggestion timed out after 45 seconds. Check the backend terminal and provider connection.");
+      throw new ApiError("The AI suggestion took longer than 75 seconds. Check the backend terminal and provider connection, then try again.");
     }
     throw cause;
   } finally {
@@ -297,7 +323,7 @@ export function openDebugSocket(onMessage: (message: DebugSocketEvent) => void):
     socketUrl.pathname = "/ws/debug";
     socketUrl.search = "";
   }
-  const socket = new WebSocket(socketUrl.toString());
+  const socket = new WebSocket(socketUrl.toString(), demoSocketProtocols());
   socket.addEventListener("message", (event: MessageEvent<string>) => {
     try {
       const payload: unknown = JSON.parse(event.data);

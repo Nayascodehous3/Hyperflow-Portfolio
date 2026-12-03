@@ -119,6 +119,7 @@ class Proposal(BaseModel):
     expected_impact: str
     demo_mode: bool = False
     provider: str | None = None
+    policy_context: dict[str, Any] = Field(default_factory=dict)
 
 
 class Preview(BaseModel):
