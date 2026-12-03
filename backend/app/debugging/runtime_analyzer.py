@@ -112,7 +112,7 @@ def _sanitize_text(text: str, workspace: Path) -> str:
             sanitized = re.sub(pattern, r"\1<redacted>", sanitized)
 
     absolute_path_pattern = re.compile(
-        r"(?<![\w])(?:[A-Za-z]:[\\/][^\s:'\"),]+|"
+        r"(?<![\w>])(?:[A-Za-z]:[\\/][^\s:'\"),]+|"
         r"/(?:[^\s:'\"),]+))"
     )
     sanitized = absolute_path_pattern.sub("<sensitive-path>", sanitized)

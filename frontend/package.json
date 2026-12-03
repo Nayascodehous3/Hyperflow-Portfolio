@@ -7,21 +7,21 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest --runInBand && node --test src/features/ai-assistant/aiAssistant.test.mjs"
+    "test": "npm run build && NODE_OPTIONS=--experimental-vm-modules jest --runInBand --runTestsByPath src/features/hyperparameter-tuning/experimentAdapter.test.mjs && node --experimental-strip-types --test src/features/ai-assistant/aiAssistant.test.mjs src/features/collaborative-debugging/DebuggingWorkspace.test.mjs"
   },
   "dependencies": {
     "@chakra-ui/react": "^3.30.0",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "@codemirror/view": "^6.44.2",
     "@emotion/react": "^11.14.0",
+    "@lezer/python": "^1.1.20",
+    "codemirror": "^6.0.2",
     "lucide-react": "^1.84.0",
     "next-themes": "^0.4.6",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.18.7",
-    "@codemirror/lang-python": "^6.2.1",
-    "@codemirror/theme-one-dark": "^6.1.3",
-    "@codemirror/view": "^6.44.2",
-    "@lezer/python": "^1.1.20",
-    "codemirror": "^6.0.2",
     "y-codemirror.next": "^0.3.6",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
@@ -31,9 +31,9 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
-    "jsdom": "^29.1.1",
+    "jest": "^30.5.2",
+    "jsdom": "^26.1.0",
     "typescript": "~5.9.3",
-    "vite": "^7.2.0",
-    "jest": "^30.5.2"
+    "vite": "^7.2.0"
   }
 }

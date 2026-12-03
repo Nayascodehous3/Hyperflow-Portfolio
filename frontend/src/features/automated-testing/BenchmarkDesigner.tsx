@@ -6,6 +6,7 @@ import { label, modelName } from '../hyperparameter-tuning/RunResults'
 import type { Analysis } from '../hyperparameter-tuning/types'
 import { createSuite, deleteSuite, encodeCSV, getSuite, listSuites, previewDraft, updateSuite } from './api'
 import type { Check, Draft, SavedSuite, Upload } from './api'
+import runnableExample from '../../../../demo_fixtures/model_contract_template.py?raw'
 
 export function BenchmarkDesigner({onOpenTuning}: {onOpenTuning: (handoff: {benchmarkSuiteId: string}) => void}) {
   const editor = useRef<HTMLElement>(null)
@@ -113,6 +114,11 @@ export function BenchmarkDesigner({onOpenTuning}: {onOpenTuning: (handoff: {benc
             clearAnalysis(); setAnalysis(report)
             setModelId(report.models.find(model => model.mode !== 'inspect')?.id ?? '')
           })}>Analyze Script</Button>}
+        {!editing && <Button size="sm" variant="outline" className="model-secondary" disabled={!!busy}
+          onClick={() => {
+            if (source.trim() && !window.confirm('Replace the Python code in this editor with the runnable example?')) return
+            setSource(runnableExample); setUpload(undefined); setFileKey(k => k + 1); clearAnalysis()
+          }}>Load runnable Python example</Button>}
         {analysis && <label className="testing-model-select">Detected model<select value={modelId} onChange={e => {
           setModelId(e.target.value); setTargets({}); setDataset(undefined)
         }}>
@@ -121,6 +127,10 @@ export function BenchmarkDesigner({onOpenTuning}: {onOpenTuning: (handoff: {benc
             {modelName(model.label)}{selectable.filter(other => other.label === model.label).length > 1 && ` (line ${model.line})`}
           </option>)}
         </select></label>}
+        {analysis && !selectable.length && <p role="status" className="testing-muted">
+          No executable model was detected. This field needs a Python model script, not command-line examples such as <code>python model.py --failure …</code>.
+          Load the runnable example or paste a supported scikit-learn script or HyperFlow model contract, then analyze again.
+        </p>}
       </fieldset>
       {(selected || editing || datasetName || !!analysis?.frameworks.length) && <div className="testing-model-summary">
         {(selected || editing) && <strong>{modelName(editing?.model_name ?? selected!.label)}</strong>}

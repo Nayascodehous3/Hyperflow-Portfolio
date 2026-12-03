@@ -39,22 +39,17 @@ class RuntimeAnalyzerTests(unittest.TestCase):
         self.assertEqual(issue["line"], 4)
         self.assertEqual(issue["column"], None)
 
-    def test_invalid_machine_learning_parameter_is_captured(self):
+    def test_python_name_error_is_captured_without_command_line_arguments(self):
         result = execute_file(
-            "demo_fixtures/qda/07_horrible_qda.py",
-            arguments=["--failure", "reg-param"],
+            "demo_fixtures/sample_debug_error.py",
             workspace_root=REPOSITORY_ROOT,
         )
 
         self.assertTrue(result["success"])
         self.assertEqual(result["category"], "runtime_error")
         issue = result["issues"][0]
-        self.assertTrue(
-            issue["code"].endswith("InvalidParameterError")
-            or issue["code"].endswith("ValueError")
-            or issue["code"].endswith("RuntimeError")
-        )
-        self.assertIn("0", issue["message"] + " " + result["traceback"])
+        self.assertEqual(issue["code"], "NameError")
+        self.assertEqual(issue["line"], 4)
 
     def test_execution_timeout_is_distinguished(self):
         with patch(

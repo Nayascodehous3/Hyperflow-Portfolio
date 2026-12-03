@@ -138,6 +138,7 @@ def analyze_file(
                 "-m",
                 "ruff",
                 "check",
+                "--no-cache",
                 "--output-format",
                 "json",
                 "--",

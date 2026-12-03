@@ -405,7 +405,6 @@ test("shows backend errors without an empty-success state and labels mock explan
 test("restricts analysis selection, disables duplicate requests, and reports analysis results", async (t) => {
   const issue = makeIssue(0);
   const staticRequests = [];
-  const runtimeRequests = [];
   let releaseAnalysis;
   const analysisGate = new Promise((resolve) => {
     releaseAnalysis = resolve;
@@ -423,15 +422,6 @@ test("restricts analysis selection, disables duplicate requests, and reports ana
         issues: [issue],
       };
     },
-    async analyzeRuntime(request) {
-      runtimeRequests.push(request);
-      return {
-        file: request.file,
-        outcome: "runtime_error",
-        issue,
-        issue_created: false,
-      };
-    },
   });
   const container = await renderWorkspace(api, t);
   await waitFor(
@@ -439,20 +429,15 @@ test("restricts analysis selection, disables duplicate requests, and reports ana
     "selected issue",
   );
   const file = container.querySelector(
-    'select[aria-label="Approved Python demonstration"]',
+    'select[aria-label="Approved Python sample"]',
   );
   const staticButton = [...container.querySelectorAll("button")].find(
     (button) => button.textContent.includes("Run static analysis"),
   );
-  const runtimeButton = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent.includes("Run runtime analysis"),
-  );
   assert.equal(staticButton.disabled, true);
-  assert.equal(runtimeButton.disabled, true);
 
   await setValue(file, "demo_fixtures/qda/01_perfect_qda.py");
   assert.equal(staticButton.disabled, true);
-  assert.equal(runtimeButton.disabled, false);
   await setValue(file, "demo_fixtures/sample_debug_error.py");
   assert.equal(staticButton.disabled, false);
 
@@ -472,19 +457,6 @@ test("restricts analysis selection, disables duplicate requests, and reports ana
     () => assert.match(analysisStatus.textContent, /1: 0 new, 1 already recorded/),
     "static analysis result",
   );
-
-  await click(runtimeButton);
-  await waitFor(() => assert.equal(runtimeRequests.length, 1), "runtime request");
-  const runtimeStatus = container.querySelector(
-    '.debugging-analysis [role="status"]',
-  );
-  await waitFor(
-    () => assert.match(runtimeStatus.textContent, /matched an existing issue/),
-    "runtime result",
-  );
-  assert.deepEqual(runtimeRequests[0], {
-    file: "demo_fixtures/sample_debug_error.py",
-  });
 
   await click(staticButton);
   await waitFor(

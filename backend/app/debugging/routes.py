@@ -161,7 +161,7 @@ def _sanitize_diagnostic_text(
     sanitized = secret_pattern.sub(r"\1<redacted>", sanitized)
     if redact_paths:
         absolute_path_pattern = re.compile(
-            r"(?<![\w])(?:[A-Za-z]:[\\/][^\s:'\"),]+|"
+            r"(?<![\w<])(?:[A-Za-z]:[\\/][^\s:'\"),]+|"
             r"/(?:[^\s:'\"),]+))"
         )
         sanitized = absolute_path_pattern.sub("<sensitive-path>", sanitized)
@@ -1031,65 +1031,6 @@ def update_issue(
 
 
 @router.post(
-    "/{issue_id}/comments",
-    response_model=CommentResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_issue_comment(
-    issue_id: str,
-    request: CommentCreateRequest,
-    store: Annotated[IssueStore, Depends(get_issue_store)],
-):
-    try:
-        comment = store.add_comment(
-            issue_id,
-            _sanitize_diagnostic_text(request.body) or request.body,
-            author=_sanitize_diagnostic_text(request.author) or request.author,
-        )
-    except ValueError as error:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(error),
-        ) from error
-    except Exception as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="The comment could not be stored.",
-        ) from error
-    if comment is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found.")
-    return CommentResponse.model_validate(comment.__dict__)
-
-
-@router.get("/{issue_id}/comments", response_model=CommentListResponse)
-def list_issue_comments(
-    issue_id: str,
-    store: Annotated[IssueStore, Depends(get_issue_store)],
-):
-    try:
-        if store.get_issue(issue_id) is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found.")
-        comments = store.list_comments(issue_id)
-        return CommentListResponse(
-            comments=[
-                CommentResponse.model_validate({
-                    **comment.__dict__,
-                    "body": _sanitize_diagnostic_text(comment.body),
-                    "author": _sanitize_diagnostic_text(comment.author),
-                })
-                for comment in comments
-            ]
-        )
-    except HTTPException:
-        raise
-    except Exception as error:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Comments could not be retrieved.",
-        ) from error
-
-
-@router.post(
     "/{issue_id}/snippets",
     response_model=CodeSnippetResponse,
     status_code=status.HTTP_201_CREATED,
@@ -1194,8 +1135,8 @@ def create_comment(
     try:
         comment = store.add_comment(
             issue_id,
-            request.body,
-            author=request.author,
+            _sanitize_diagnostic_text(request.body) or request.body,
+            author=_sanitize_diagnostic_text(request.author) or request.author,
         )
     except ValueError as error:
         raise HTTPException(
@@ -1267,7 +1208,11 @@ def list_comments(
 
     return CommentListResponse(
         comments=[
-            CommentResponse.model_validate(comment.__dict__)
+            CommentResponse.model_validate({
+                **comment.__dict__,
+                "body": _sanitize_diagnostic_text(comment.body),
+                "author": _sanitize_diagnostic_text(comment.author),
+            })
             for comment in comments
         ]
     )

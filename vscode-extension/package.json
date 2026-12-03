@@ -1,0 +1,45 @@
+{
+  "name": "hyperflow-vscode",
+  "displayName": "HyperFlow",
+  "description": "Use the original HyperFlow ML workspace inside Visual Studio Code.",
+  "version": "0.1.1",
+  "publisher": "hyperflow-local",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KaylaBro0/hyperflow.git"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Machine Learning",
+    "Other"
+  ],
+  "main": "./src/extension.cjs",
+  "activationEvents": [
+    "onCommand:hyperflow.open",
+    "onCommand:hyperflow.stop"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "hyperflow.open",
+        "title": "HyperFlow: Open Workspace"
+      },
+      {
+        "command": "hyperflow.stop",
+        "title": "HyperFlow: Stop Local Workspace"
+      }
+    ]
+  },
+  "scripts": {
+    "package": "npx @vscode/vsce package"
+  },
+  "files": [
+    "README.md",
+    "src/**",
+    "package.json",
+    "LICENSE"
+  ]
+}

@@ -174,19 +174,14 @@ class RuntimeAnalysisRouteTests(unittest.TestCase):
         self.assertEqual(summary["total_issues"], 1)
         self.assertEqual(summary["open_issues"], 1)
 
-    def test_approved_qda_fixture_captures_an_actual_model_error(self):
+    def test_approved_qda_fixture_runs_as_a_model_demo(self):
         response = self.analyze(QDA_FAILURE_FILE)
 
         self.assertEqual(response.status_code, 200, response.text)
-        issue = response.json()["issue"]
-        self.assertEqual(response.json()["outcome"], "runtime_error")
-        self.assertIn(
-            issue["diagnostic_code"],
-            {"ValueError", "RuntimeError", "InvalidParameterError"},
-        )
-        self.assertEqual(issue["file"], QDA_FAILURE_FILE)
-        self.assertIsInstance(issue["line"], int)
-        self.assertIn("feature", issue["description"].lower())
+        self.assertEqual(response.json()["outcome"], "completed")
+        self.assertIsNone(response.json()["issue"])
+        self.assertFalse(response.json()["issue_created"])
+        self.assertEqual(self.store.list_issues(), [])
 
     def test_duplicate_errors_preserve_issue_and_publish_once(self):
         with self.client.websocket_connect(

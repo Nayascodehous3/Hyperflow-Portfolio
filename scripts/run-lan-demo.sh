@@ -74,12 +74,16 @@ trap cleanup EXIT INT TERM
 ) &
 LAN_DEMO_BACKEND_PID=$!
 
-for _ in {1..30}; do
+for _ in {1..90}; do
   if curl --silent --fail "${LAN_DEMO_API_TARGET}/" >/dev/null; then break; fi
+  if ! kill -0 "$LAN_DEMO_BACKEND_PID" 2>/dev/null; then
+    echo "FastAPI exited before becoming ready on port ${LAN_DEMO_BACKEND_PORT}. Check backend dependencies and terminal output."
+    exit 1
+  fi
   sleep 1
 done
 if ! curl --silent --fail "${LAN_DEMO_API_TARGET}/" >/dev/null; then
-  echo "FastAPI did not start on port ${LAN_DEMO_BACKEND_PORT}. Check backend dependencies and terminal output."
+  echo "FastAPI did not become ready within 90 seconds on port ${LAN_DEMO_BACKEND_PORT}. Check backend dependencies and terminal output."
   exit 1
 fi
 
