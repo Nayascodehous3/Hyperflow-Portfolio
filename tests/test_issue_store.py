@@ -187,6 +187,99 @@ class IssueStoreTests(unittest.TestCase):
         self.assertIn("applicability", first.suggested_fix)
         self.assertEqual(first.file, "demo_fixtures/sample_debug_error.py")
 
+    def test_static_analyzer_batch_reports_creation_and_preserves_status(self):
+        diagnostic = {
+            "type": "static_analysis",
+            "code": "F401",
+            "message": "unused import",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "line": 1,
+            "column": 8,
+            "end_line": 1,
+            "end_column": 12,
+            "fix": {"applicability": "safe", "edits": []},
+            "documentation_url": "https://docs.astral.sh/ruff/rules/unused-import/",
+            "status": "open",
+        }
+
+        first_result = self.store.create_from_static_analyzer_diagnostics(
+            [diagnostic]
+        )
+        self.assertEqual(len(first_result), 1)
+        first_issue, first_created = first_result[0]
+        self.assertTrue(first_created)
+
+        self.store.update_issue(first_issue.id, status="in_progress")
+        repeated_result = self.store.create_from_static_analyzer_diagnostics(
+            [diagnostic]
+        )
+
+        repeated_issue, repeated_created = repeated_result[0]
+        self.assertFalse(repeated_created)
+        self.assertEqual(repeated_issue.id, first_issue.id)
+        self.assertEqual(repeated_issue.status, "in_progress")
+        self.assertEqual(len(self.store.list_issues()), 1)
+
+    def test_static_analyzer_batch_rolls_back_every_insert_on_failure(self):
+        diagnostics = [
+            {
+                "type": "static_analysis",
+                "code": "F401",
+                "message": "unused import",
+                "file": "demo_fixtures/sample_debug_error.py",
+                "line": 1,
+                "status": "open",
+            },
+            {
+                "type": "static_analysis",
+                "code": "F821",
+                "message": "undefined name",
+                "file": "demo_fixtures/sample_debug_error.py",
+                "line": 4,
+                "status": "open",
+            },
+        ]
+        connection = sqlite3.connect(self.database_path)
+        try:
+            connection.execute(
+                """
+                CREATE TRIGGER reject_f821 BEFORE INSERT ON issues
+                WHEN NEW.diagnostic_code = 'F821'
+                BEGIN
+                    SELECT RAISE(ABORT, 'controlled insert failure');
+                END
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.store.create_from_static_analyzer_diagnostics(diagnostics)
+
+        self.assertEqual(self.store.list_issues(), [])
+
+    def test_static_analyzer_batch_validates_all_diagnostics_before_writing(self):
+        valid_diagnostic = {
+            "type": "static_analysis",
+            "code": "F401",
+            "message": "unused import",
+            "file": "demo_fixtures/sample_debug_error.py",
+            "line": 1,
+            "status": "open",
+        }
+        invalid_diagnostic = {
+            **valid_diagnostic,
+            "code": "",
+        }
+
+        with self.assertRaises(ValueError):
+            self.store.create_from_static_analyzer_diagnostics(
+                [valid_diagnostic, invalid_diagnostic]
+            )
+
+        self.assertEqual(self.store.list_issues(), [])
+
     def test_analyzer_result_converts_runtime_traceback(self):
         result = {
             "success": True,

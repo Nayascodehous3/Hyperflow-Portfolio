@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -47,6 +48,16 @@ class Issue:
     created_at: str
     updated_at: str
     resolved_at: str | None
+
+
+@dataclass(frozen=True)
+class IssueSummary:
+    total_issues: int
+    open_issues: int
+    in_progress_issues: int
+    resolved_issues: int
+    closed_issues: int
+    resolution_rate: float
 
 
 def _issue_from_row(row) -> Issue:
@@ -240,6 +251,45 @@ class IssueStore:
                 ).fetchall()
         return [_issue_from_row(row) for row in rows]
 
+    def get_issue_summary(self) -> IssueSummary:
+        with database_connection(self.database_path) as connection:
+            row = connection.execute(
+                """
+                WITH counts AS (
+                    SELECT
+                        COUNT(*) AS total_issues,
+                        COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END), 0)
+                            AS open_issues,
+                        COALESCE(SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END), 0)
+                            AS in_progress_issues,
+                        COALESCE(SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END), 0)
+                            AS resolved_issues,
+                        COALESCE(SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END), 0)
+                            AS closed_issues
+                    FROM issues
+                )
+                SELECT
+                    total_issues,
+                    open_issues,
+                    in_progress_issues,
+                    resolved_issues,
+                    closed_issues,
+                    CASE
+                        WHEN total_issues = 0 THEN 0.0
+                        ELSE 1.0 * (resolved_issues + closed_issues) / total_issues
+                    END AS resolution_rate
+                FROM counts
+                """
+            ).fetchone()
+        return IssueSummary(
+            total_issues=row["total_issues"],
+            open_issues=row["open_issues"],
+            in_progress_issues=row["in_progress_issues"],
+            resolved_issues=row["resolved_issues"],
+            closed_issues=row["closed_issues"],
+            resolution_rate=row["resolution_rate"],
+        )
+
     def update_issue(
         self,
         issue_id: str,
@@ -301,8 +351,17 @@ class IssueStore:
         *,
         author: str | None = None,
     ) -> Comment | None:
-        if not body.strip():
+        if not isinstance(body, str) or not body.strip():
             raise ValueError("Comment body cannot be empty.")
+        if len(body) > 5000:
+            raise ValueError("Comment body cannot exceed 5000 characters.")
+
+        if author is not None:
+            if not isinstance(author, str) or not author.strip():
+                raise ValueError("Comment author cannot be empty.")
+            author = author.strip()
+            if len(author) > 100:
+                raise ValueError("Comment author cannot exceed 100 characters.")
 
         timestamp = utc_timestamp()
         with database_connection(self.database_path) as connection, connection:
@@ -324,7 +383,7 @@ class IssueStore:
                     comment_id,
                     issue_id,
                     author,
-                    body.strip(),
+                    body,
                     timestamp,
                     timestamp,
                 ),
@@ -335,15 +394,27 @@ class IssueStore:
             ).fetchone()
         return _comment_from_row(row)
 
-    def list_comments(self, issue_id: str) -> list[Comment]:
+    def list_comments(
+        self,
+        issue_id: str,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[Comment]:
+        if limit < 1 or limit > 100:
+            raise ValueError("limit must be between 1 and 100.")
+        if offset < 0 or offset > 1_000_000:
+            raise ValueError("offset must be between 0 and 1000000.")
+
         with database_connection(self.database_path) as connection:
             rows = connection.execute(
                 """
                 SELECT * FROM comments
                 WHERE issue_id = ?
-                ORDER BY created_at ASC
+                ORDER BY created_at ASC, id ASC
+                LIMIT ? OFFSET ?
                 """,
-                (issue_id,),
+                (issue_id, limit, offset),
             ).fetchall()
         return [_comment_from_row(row) for row in rows]
 
@@ -367,6 +438,84 @@ class IssueStore:
         ))
 
     def create_from_diagnostic(self, diagnostic: dict) -> Issue:
+        issue, _ = self.create_from_diagnostic_with_status(diagnostic)
+        return issue
+
+    def create_from_diagnostic_with_status(
+        self,
+        diagnostic: dict,
+    ) -> tuple[Issue, bool]:
+        with database_connection(self.database_path) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            return self._create_from_diagnostic_with_status(
+                connection,
+                diagnostic,
+            )
+
+    def create_from_static_analyzer_diagnostics(
+        self,
+        diagnostics: list[dict],
+    ) -> list[tuple[Issue, bool]]:
+        if not isinstance(diagnostics, list):
+            raise TypeError("Analyzer diagnostics must be a list.")
+        validated_diagnostics = [
+            self._validate_static_analyzer_diagnostic(diagnostic)
+            for diagnostic in diagnostics
+        ]
+        if not validated_diagnostics:
+            return []
+
+        with database_connection(self.database_path) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            return [
+                self._create_from_diagnostic_with_status(connection, diagnostic)
+                for diagnostic in validated_diagnostics
+            ]
+
+    @classmethod
+    def _validate_static_analyzer_diagnostic(cls, diagnostic: dict) -> dict:
+        if not isinstance(diagnostic, dict):
+            raise TypeError("Analyzer diagnostic must be an object.")
+        if diagnostic.get("type") != "static_analysis":
+            raise ValueError("Analyzer diagnostic type is invalid.")
+
+        code = diagnostic.get("code")
+        message = diagnostic.get("message")
+        file = diagnostic.get("file")
+        if not isinstance(code, str) or not code.strip():
+            raise ValueError("Analyzer diagnostic code is invalid.")
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("Analyzer diagnostic message is invalid.")
+        if not isinstance(file, str) or not file.strip():
+            raise ValueError("Analyzer diagnostic file is invalid.")
+
+        for field in ("line", "column", "end_line", "end_column"):
+            value = diagnostic.get(field)
+            if value is not None and (type(value) is not int or value < 1):
+                raise ValueError(f"Analyzer diagnostic {field} is invalid.")
+
+        for field in ("documentation_url", "traceback"):
+            value = diagnostic.get(field)
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"Analyzer diagnostic {field} is invalid.")
+
+        fix = diagnostic.get("fix")
+        if fix is not None and not isinstance(fix, (dict, str)):
+            raise ValueError("Analyzer diagnostic fix is invalid.")
+        if isinstance(fix, dict):
+            json.dumps(fix, sort_keys=True, allow_nan=False)
+
+        diagnostic_status = diagnostic.get("status", "open")
+        cls._validate_status(diagnostic_status)
+        if diagnostic_status != "open":
+            raise ValueError("New analyzer diagnostics must start as open.")
+        return dict(diagnostic)
+
+    def _create_from_diagnostic_with_status(
+        self,
+        connection: sqlite3.Connection,
+        diagnostic: dict,
+    ) -> tuple[Issue, bool]:
         diagnostic_type = diagnostic.get("type")
         diagnostic_code = diagnostic.get("code")
         file = diagnostic.get("file")
@@ -380,9 +529,12 @@ class IssueStore:
             message,
         )
 
-        existing = self.get_issue_by_fingerprint(fingerprint)
+        existing = connection.execute(
+            "SELECT * FROM issues WHERE fingerprint = ?",
+            (fingerprint,),
+        ).fetchone()
         if existing is not None:
-            return existing
+            return _issue_from_row(existing), False
 
         fix = diagnostic.get("fix")
         suggested_fix = (
@@ -390,24 +542,55 @@ class IssueStore:
             if isinstance(fix, dict)
             else fix
         )
-        title = f"{diagnostic_code}: {diagnostic.get('message', 'Debugging issue')}"[:200]
+        title = (
+            f"{diagnostic_code}: "
+            f"{diagnostic.get('message', 'Debugging issue')}"
+        )[:200]
+        if not title.strip() or not message.strip():
+            raise ValueError("Issue title and description cannot be empty.")
+        status = diagnostic.get("status", "open")
+        self._validate_status(status)
 
-        return self.create_issue(
-            title=title,
-            description=message,
-            diagnostic_type=diagnostic_type,
-            diagnostic_code=diagnostic_code,
-            file=file,
-            line=line,
-            column=diagnostic.get("column"),
-            end_line=diagnostic.get("end_line"),
-            end_column=diagnostic.get("end_column"),
-            status=diagnostic.get("status", "open"),
-            suggested_fix=suggested_fix,
-            documentation_url=diagnostic.get("documentation_url"),
-            traceback=diagnostic.get("traceback"),
-            fingerprint=fingerprint,
+        timestamp = utc_timestamp()
+        issue_id = generate_uuid()
+        cursor = connection.execute(
+            """
+                INSERT INTO issues (
+                    id, fingerprint, title, description, diagnostic_type,
+                    diagnostic_code, file, line, column, end_line, end_column,
+                    status, suggested_fix, documentation_url, traceback,
+                    created_at, updated_at, resolved_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(fingerprint) DO NOTHING
+            """,
+            (
+                issue_id,
+                fingerprint,
+                title.strip(),
+                message.strip(),
+                diagnostic_type,
+                diagnostic_code,
+                file,
+                line,
+                diagnostic.get("column"),
+                diagnostic.get("end_line"),
+                diagnostic.get("end_column"),
+                status,
+                suggested_fix,
+                diagnostic.get("documentation_url"),
+                diagnostic.get("traceback"),
+                timestamp,
+                timestamp,
+                timestamp if status in {"resolved", "closed"} else None,
+            ),
         )
+        row = connection.execute(
+            "SELECT * FROM issues WHERE fingerprint = ?",
+            (fingerprint,),
+        ).fetchone()
+        if row is None:
+            raise RuntimeError("Issue creation completed without a stored row.")
+        return _issue_from_row(row), cursor.rowcount == 1
 
     def create_from_analyzer_result(self, result: dict) -> list[Issue]:
         issues = []

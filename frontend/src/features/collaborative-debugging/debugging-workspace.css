@@ -1,0 +1,484 @@
+.debugging-workspace {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.debugging-heading,
+.debugging-section-heading,
+.debugging-connections,
+.debugging-actions,
+.debugging-pagination,
+.debugging-status-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.debugging-heading {
+  align-items: flex-start;
+  margin-bottom: 4px;
+}
+
+.debugging-heading h1 {
+  margin-bottom: 10px;
+}
+
+.debugging-heading p,
+.debugging-muted,
+.debugging-stat-label {
+  color: var(--muted);
+}
+
+.debugging-connections {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.debugging-connection {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
+
+.debugging-connection-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #858b9b;
+}
+
+.debugging-connection-connected .debugging-connection-dot {
+  background: #75d6a4;
+}
+
+.debugging-connection-reconnecting .debugging-connection-dot,
+.debugging-connection-connecting .debugging-connection-dot {
+  background: #f3c878;
+}
+
+.debugging-connection-disposed .debugging-connection-dot {
+  background: #e7838f;
+}
+
+.debugging-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.debugging-stat,
+.debugging-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.debugging-stat {
+  padding: 14px 16px;
+}
+
+.debugging-stat-label {
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+}
+
+.debugging-stat-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.debugging-panel {
+  padding: clamp(16px, 2.5vw, 24px);
+}
+
+.debugging-analysis {
+  display: grid;
+  gap: 14px;
+}
+
+.debugging-analysis h2,
+.debugging-panel h2 {
+  margin-bottom: 5px;
+}
+
+.debugging-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.debugging-field input,
+.debugging-field textarea,
+.debugging-field select,
+.debugging-analysis select,
+.debugging-status-controls select {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 9px 11px;
+}
+
+.debugging-field textarea {
+  resize: vertical;
+}
+
+.debugging-field select,
+.debugging-analysis select,
+.debugging-status-controls select {
+  color-scheme: dark;
+}
+
+.debugging-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.debugging-actions button,
+.debugging-status-controls button,
+.debugging-panel form button,
+.debugging-panel > .debugging-section-heading button,
+.debugging-issue-browser > .debugging-section-heading button {
+  border: 1px solid #625e91;
+  background: #aaa7fa;
+  color: #16152c;
+  font-weight: 650;
+}
+
+.debugging-actions button:hover:not(:disabled),
+.debugging-status-controls button:hover:not(:disabled),
+.debugging-panel form button:hover:not(:disabled),
+.debugging-panel > .debugging-section-heading button:hover:not(:disabled),
+.debugging-issue-browser > .debugging-section-heading button:hover:not(:disabled) {
+  background: #c6c3ff;
+}
+
+.debugging-actions button:disabled,
+.debugging-status-controls button:disabled,
+.debugging-panel button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.debugging-success,
+.debugging-error,
+.debugging-mock-note {
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.debugging-success {
+  border: 1px solid #326c53;
+  background: #172a22;
+  color: #a9e8c5;
+}
+
+.debugging-error {
+  border: 1px solid #773c4a;
+  background: #2d1d24;
+  color: #ffc2ca;
+}
+
+.debugging-mock-note {
+  margin-top: 8px;
+  border: 1px solid #625e91;
+  background: #24233a;
+  color: #dedcff;
+  font-size: 0.85rem;
+}
+
+.debugging-issues {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.45fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.debugging-issue-browser {
+  position: sticky;
+  top: 16px;
+}
+
+.debugging-section-heading {
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.debugging-filters {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.debugging-issue-list,
+.debugging-related-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.debugging-issue-item {
+  display: grid;
+  width: 100%;
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #151821;
+  color: var(--ink);
+  padding: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.debugging-issue-item:hover,
+.debugging-issue-item.is-selected {
+  border-color: #716aa6;
+  background: #24233a;
+}
+
+.debugging-issue-item:focus-visible,
+.debugging-workspace button:focus-visible,
+.debugging-workspace select:focus-visible,
+.debugging-workspace input:focus-visible,
+.debugging-workspace textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.debugging-issue-item-title {
+  font-weight: 700;
+}
+
+.debugging-issue-item-meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.debugging-pagination {
+  justify-content: space-between;
+  margin-top: 14px;
+}
+
+.debugging-empty {
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  padding: 18px;
+  color: var(--muted);
+}
+
+.debugging-detail-column,
+.debugging-detail-stack {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.debugging-no-selection {
+  text-align: center;
+  padding-block: 36px;
+}
+
+.debugging-status {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-transform: capitalize;
+}
+
+.debugging-status-open {
+  border-color: #7a5a35;
+  color: #ffd495;
+}
+
+.debugging-status-in_progress {
+  border-color: #446891;
+  color: #b6d6ff;
+}
+
+.debugging-status-resolved,
+.debugging-status-closed {
+  border-color: #326c53;
+  color: #a9e8c5;
+}
+
+.debugging-diagnostics {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.debugging-diagnostics > div {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.28fr) minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--line);
+}
+
+.debugging-diagnostics dt {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.debugging-diagnostics dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.debugging-status-controls {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.debugging-status-controls .debugging-field {
+  width: min(240px, 100%);
+}
+
+.debugging-code {
+  max-width: 100%;
+  margin: 8px 0 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  padding: 12px;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.debugging-traceback {
+  max-height: 320px;
+}
+
+.debugging-explanation {
+  display: grid;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.debugging-explanation p {
+  line-height: 1.55;
+}
+
+.debugging-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.6fr);
+  gap: 10px;
+}
+
+.debugging-related-list {
+  margin-top: 16px;
+}
+
+.debugging-related-item {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.debugging-related-item .debugging-section-heading {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.debugging-comment-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.debugging-related-item time {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+@media (max-width: 1050px) {
+  .debugging-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .debugging-issues {
+    grid-template-columns: minmax(240px, 0.8fr) minmax(0, 1.2fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .debugging-heading,
+  .debugging-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .debugging-connections {
+    justify-content: flex-start;
+  }
+
+  .debugging-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .debugging-issues {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .debugging-issue-browser {
+    position: static;
+  }
+
+  .debugging-diagnostics > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .debugging-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .debugging-status-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .debugging-status-controls .debugging-field,
+  .debugging-status-controls button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .debugging-workspace *,
+  .debugging-workspace *::before,
+  .debugging-workspace *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

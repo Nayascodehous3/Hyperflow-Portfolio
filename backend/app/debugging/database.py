@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS comments (
 );
 
 CREATE INDEX IF NOT EXISTS idx_comments_issue_id ON comments(issue_id);
+CREATE INDEX IF NOT EXISTS idx_comments_issue_created
+    ON comments(issue_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS code_snippets (
     id TEXT PRIMARY KEY,

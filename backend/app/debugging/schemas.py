@@ -1,7 +1,17 @@
+import math
 import re
 from enum import Enum
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+from .runtime_analyzer import APPROVED_DEMONSTRATION_SCRIPTS
 
 
 class IssueStatus(str, Enum):
@@ -127,6 +137,148 @@ class IssueListResponse(BaseModel):
     issues: list[IssueResponse]
 
 
+class IssueSummaryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    total_issues: int = Field(ge=0, strict=True)
+    open_issues: int = Field(ge=0, strict=True)
+    in_progress_issues: int = Field(ge=0, strict=True)
+    resolved_issues: int = Field(ge=0, strict=True)
+    closed_issues: int = Field(ge=0, strict=True)
+    resolution_rate: float = Field(ge=0.0, le=1.0)
+
+    @field_validator("resolution_rate")
+    @classmethod
+    def validate_finite_resolution_rate(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("resolution_rate must be finite")
+        return value
+
+    @model_validator(mode="after")
+    def validate_summary_consistency(self) -> "IssueSummaryResponse":
+        status_total = (
+            self.open_issues
+            + self.in_progress_issues
+            + self.resolved_issues
+            + self.closed_issues
+        )
+        if self.total_issues != status_total:
+            raise ValueError("total_issues must equal the status counts")
+
+        expected_rate = (
+            (self.resolved_issues + self.closed_issues) / self.total_issues
+            if self.total_issues
+            else 0.0
+        )
+        if self.resolution_rate != expected_rate:
+            raise ValueError("resolution_rate must match the status counts")
+        return self
+
+
+APPROVED_STATIC_ANALYSIS_FILES = frozenset(
+    {
+        "demo_fixtures/sample_debug_clean.py",
+        "demo_fixtures/sample_debug_error.py",
+    }
+)
+
+
+class StaticAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str = Field(min_length=1, max_length=128)
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_STATIC_ANALYSIS_FILES:
+            raise ValueError("file is not an approved demonstration file")
+        return value
+
+
+class StaticAnalysisResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str
+    diagnostics_found: int = Field(ge=0, strict=True)
+    new_issue_count: int = Field(ge=0, strict=True)
+    existing_issue_count: int = Field(ge=0, strict=True)
+    issues: list[IssueResponse]
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_STATIC_ANALYSIS_FILES:
+            raise ValueError("file is not an approved demonstration file")
+        return value
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> "StaticAnalysisResponse":
+        if (
+            self.diagnostics_found
+            != self.new_issue_count + self.existing_issue_count
+            or self.diagnostics_found != len(self.issues)
+        ):
+            raise ValueError("analysis counts must match persisted issues")
+        return self
+
+
+class RuntimeAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str = Field(
+        min_length=1,
+        max_length=128,
+        json_schema_extra={"enum": sorted(APPROVED_DEMONSTRATION_SCRIPTS)},
+    )
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_DEMONSTRATION_SCRIPTS:
+            raise ValueError("file is not an approved demonstration script")
+        return value
+
+
+class RuntimeAnalysisResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    file: str
+    outcome: Literal["completed", "runtime_error"]
+    issue: IssueResponse | None
+    issue_created: bool
+
+    @field_validator("file")
+    @classmethod
+    def validate_approved_file(cls, value: str) -> str:
+        if value not in APPROVED_DEMONSTRATION_SCRIPTS:
+            raise ValueError("file is not an approved demonstration script")
+        return value
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> "RuntimeAnalysisResponse":
+        if self.outcome == "completed":
+            if self.issue is not None or self.issue_created:
+                raise ValueError("completed analysis cannot include an issue")
+        elif (
+            self.issue is None
+            or self.issue.diagnostic_type != "runtime_error"
+            or self.issue.file != self.file
+        ):
+            raise ValueError("runtime errors must include their persisted issue")
+        return self
+
+
+class IssueExplanationResponse(BaseModel):
+    issue_id: str
+    explanation: str = Field(max_length=5_000)
+    root_cause: str = Field(max_length=5_000)
+    suggested_fix: str = Field(max_length=5_000)
+    prevention_tips: list[str] = Field(default_factory=list, max_length=20)
+    provider: Literal["mock"]
+    generated_at: str
+
+
 _PRIVATE_KEY_PATTERN = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
     re.IGNORECASE,
@@ -233,3 +385,44 @@ class CodeSnippetResponse(BaseModel):
 
 class CodeSnippetListResponse(BaseModel):
     snippets: list[CodeSnippetResponse]
+
+
+class CommentCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    author: str = Field(min_length=1, max_length=100)
+    body: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("author")
+    @classmethod
+    def validate_author(cls, value: str) -> str:
+        normalized = value.strip()
+        if not normalized:
+            raise ValueError("author cannot be blank")
+        if _contains_sensitive_content(normalized):
+            raise ValueError("author contains recognizable sensitive content")
+        return normalized
+
+    @field_validator("body")
+    @classmethod
+    def validate_body(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("comment body cannot be blank")
+        if _contains_sensitive_content(value):
+            raise ValueError(
+                "comment contains recognizable credentials or sensitive absolute paths"
+            )
+        return value
+
+
+class CommentResponse(BaseModel):
+    id: str
+    issue_id: str
+    author: str | None
+    body: str
+    created_at: str
+    updated_at: str
+
+
+class CommentListResponse(BaseModel):
+    comments: list[CommentResponse]

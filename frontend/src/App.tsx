@@ -8,7 +8,11 @@ const DashboardPage = lazy(() => import("./features/dashboard/DashboardPage"));
 const EditorPage = lazy(() => import("./features/editor/EditorPage"));
 const ExperimentsPage = lazy(() => import("./features/hyperparameter-tuning/HyperparameterTuningPage"));
 const MetricsPage = lazy(() => import("./features/metrics/MetricsPage"));
-const DebuggingPage = lazy(() => import("./features/debugging/DebuggingPage"));
+const DebuggingWorkspace = lazy(() =>
+  import("./features/collaborative-debugging/DebuggingWorkspace").then((module) => ({
+    default: module.DebuggingWorkspace,
+  })),
+);
 const TestingPage = lazy(() => import("./features/automated-testing/AutomatedTestingPage"));
 
 type TuningHandoff = { resumeRunId: string } | { benchmarkSuiteId: string };
@@ -36,7 +40,7 @@ export default function App() {
     experiments: <ExperimentsPage source={tuningSource} setSource={setTuningSource}
       handoff={tuningHandoff} consumeHandoff={() => setTuningHandoff(undefined)} />,
     metrics: <MetricsPage />,
-    debugging: <DebuggingPage />,
+    debugging: <DebuggingWorkspace />,
     testing: <TestingPage onOpenTuning={openTuning} />,
   }[currentPage];
 

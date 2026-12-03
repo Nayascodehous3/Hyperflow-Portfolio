@@ -1,7 +1,10 @@
 from app.ai.router import router as ai_router
 from app.debugging.collaboration import router as collaboration_router
 from app.debugging.live_analysis import router as live_analysis_router
-from app.debugging.routes import router as debugging_router
+from app.debugging.routes import (
+    router as debugging_router,
+    static_analysis_router,
+)
 from app.model.api import router as model_router
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,6 +31,7 @@ app.include_router(live_analysis_router)
 app.include_router(collaboration_router)
 app.include_router(live_collaboration_http_router)
 app.include_router(live_collaboration_websocket_router)
+app.include_router(static_analysis_router)
 
 @app.get("/")
 def health_check():
