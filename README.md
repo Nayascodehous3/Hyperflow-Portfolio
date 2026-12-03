@@ -21,13 +21,9 @@ The roles below follow the project team plan. Confirm each GitHub username and c
 
 ### 🎥 Project Walkthrough
 
-A recorded, animated walkthrough has not been added yet. Add the captured `demo.gif` to the repository root, then embed it here:
+![Project Demo Walkthrough](assets/demo.gif)
 
-```markdown
-![HyperFlow project walkthrough](demo.gif)
-```
-
-Do not treat a placeholder or static screenshot as the required working demo GIF.
+**Submission status:** `assets/demo.gif` still needs to be recorded and added. This embed will display it as soon as the real animated walkthrough is committed; a static screenshot or placeholder is not a substitute.
 
 ---
 
