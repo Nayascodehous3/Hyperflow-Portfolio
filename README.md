@@ -6,10 +6,10 @@ HyperFlow is a machine-learning development workspace that brings model analysis
 
 The roles below follow the project team plan. Confirm each GitHub username and contribution with the member before final submission.
 
-- **Leah Brown (GitHub username: confirm)** — Frontend and user interface integration.
-- **Taniyah (GitHub username: confirm)** — AI suggestions and provider integration.
+- **Leah Brown ** — Frontend and user interface integration.
+- **Taniyah Payton ** — AI suggestions and provider integration.
 - **Kaitlyn Pearson (GitHub username: `kapea8`)** — Model execution, hyperparameter tuning, and evaluation.
-- **Mikayla (GitHub username: confirm)** — Performance monitoring and dashboard integration.
+- **Mikayla Brown** — Performance monitoring and dashboard integration.
 - **Anaya Efferson (GitHub username: `Nayascodehous3`)** — Collaborative debugging, issue tracking, and real-time collaboration.
 
 ---
