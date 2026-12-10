@@ -2,6 +2,26 @@
 
 HyperFlow is a machine-learning development workspace that brings model analysis, experiment runs, hyperparameter tuning, benchmark checks, AI assistance, collaborative debugging, and performance history into one application. It helps ML teams inspect model code, run supported experiments, compare measured results, and collaborate on issues. The application is a workflow tool; it does not have one fixed project model or a single project-wide score.
 
+
+## Project Vision & Leadership
+
+HyperFlow was originally conceptualized by Anaya Efferson as an AI-assisted machine learning development workspace designed to simplify model optimization, debugging, testing, and collaboration.
+
+The project was developed collaboratively by a five-member software engineering team.
+
+## My Technical Contributions
+
+**Anaya Efferson | Project Concept Creator & Collaborative Debugging Developer**
+
+- Collaborative debugging workspace development
+- Static and runtime code analysis integration
+- Real-time collaboration using WebSockets
+- Issue tracking and management
+- Debugging dashboard API development
+- Frontend and backend debugging integration
+- Automated testing and technical documentation
+
+
 ## 👥 Team Members & Contributions
 
 The roles below follow the project team plan. Confirm each GitHub username and contribution with the member before final submission.
